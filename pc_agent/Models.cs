@@ -4,8 +4,18 @@ namespace PCMonitorAgent;
 
 public class TopProcessItem
 {
+    [JsonPropertyName("pid")] public int Pid { get; set; }
     [JsonPropertyName("name")] public string Name { get; set; } = "";
     [JsonPropertyName("ramGb")] public double RamGb { get; set; }
+    [JsonPropertyName("ramMb")] public int RamMb { get; set; }
+}
+
+public class WeatherDayItem
+{
+    [JsonPropertyName("day")] public string Day { get; set; } = "";
+    [JsonPropertyName("icon")] public string Icon { get; set; } = "⛅";
+    [JsonPropertyName("maxC")] public int MaxC { get; set; }
+    [JsonPropertyName("minC")] public int MinC { get; set; }
 }
 
 public class AudioAppSession
@@ -43,6 +53,11 @@ public class AppConfig
     [JsonPropertyName("fontScale")] public double FontScale { get; set; } = 1.0;
     [JsonPropertyName("standbyMode")] public string StandbyMode { get; set; } = "off";
     [JsonPropertyName("autoSwitchModes")] public bool AutoSwitchModes { get; set; } = false;
+    [JsonPropertyName("gameDetectMode")] public string GameDetectMode { get; set; } = "auto";
+    [JsonPropertyName("gameWhitelist")] public List<string> GameWhitelist { get; set; } = new()
+    {
+        "RDR2.exe", "Spider-Man2.exe", "MASS.exe", "WorldOfTanks.exe"
+    };
     [JsonPropertyName("weatherCity")] public string WeatherCity { get; set; } = "";
     [JsonPropertyName("obsPort")] public int ObsPort { get; set; } = 4455;
     [JsonPropertyName("obsPassword")] public string ObsPassword { get; set; } = "";
@@ -176,6 +191,7 @@ public class WeatherSnapshot
     [JsonPropertyName("maxC")] public double? MaxC { get; set; }
     [JsonPropertyName("desc")] public string? Desc { get; set; }
     [JsonPropertyName("icon")] public string? Icon { get; set; }
+    [JsonPropertyName("forecast")] public List<WeatherDayItem> Forecast { get; set; } = new();
 }
 
 public class TelemetryPayload
@@ -241,6 +257,11 @@ public class TelemetryPayload
     [JsonPropertyName("wallpaperVersion")] public int WallpaperVersion { get; set; }
     [JsonPropertyName("standbyMode")] public string StandbyMode { get; set; } = "off";
     [JsonPropertyName("autoSwitchModes")] public bool AutoSwitchModes { get; set; } = false;
+    [JsonPropertyName("gameDetectMode")] public string GameDetectMode { get; set; } = "auto";
+    [JsonPropertyName("gameWhitelist")] public List<string> GameWhitelist { get; set; } = new()
+    {
+        "RDR2.exe", "Spider-Man2.exe", "MASS.exe", "WorldOfTanks.exe"
+    };
     [JsonPropertyName("theme")] public string Theme { get; set; } = "midnight";
     [JsonPropertyName("fontScale")] public double FontScale { get; set; } = 1.0;
 

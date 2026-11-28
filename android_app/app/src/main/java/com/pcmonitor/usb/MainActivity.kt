@@ -8,12 +8,10 @@ import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.ImageDecoder
-import android.graphics.drawable.AnimatedImageDrawable
-import android.widget.SeekBar
-import java.nio.ByteBuffer
 import android.graphics.Color
+import android.graphics.ImageDecoder
 import android.graphics.Outline
+import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.GradientDrawable
 import android.os.BatteryManager
 import android.os.Build
@@ -21,23 +19,28 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.TypedValue
-import android.view.GestureDetector
+import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
-import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.GridLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.recyclerview.widget.RecyclerView
+import androidx.viewpager2.widget.ViewPager2
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -46,12 +49,12 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONObject
+import java.nio.ByteBuffer
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
-import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 class MainActivity : AppCompatActivity() {
@@ -66,6 +69,7 @@ class MainActivity : AppCompatActivity() {
     private val presetUrl = "http://127.0.0.1:8765/api/preset"
     private val ocUrl = "http://127.0.0.1:8765/api/oc"
     private val audioUrl = "http://127.0.0.1:8765/api/audio"
+    private val killProcUrl = "http://127.0.0.1:8765/api/process/kill"
 
     private val client = OkHttpClient.Builder()
         .readTimeout(0, TimeUnit.MILLISECONDS)
@@ -77,19 +81,10 @@ class MainActivity : AppCompatActivity() {
     private var isDestroyedFlag = false
     private var isDimmed = false
     private var orientationMode = 0
-    private var isMediaOpen = false
-    private var isMacroOpen = false
-    private var isMixerOpen = false
-    private val smartTapModes = mutableMapOf<String, Int>()
-    private var lastAudioSignature = ""
-    private var isStandbyOpen = false
-    private var manualStandbyOverride = false
     private var lastArtVersion = -1
     private var lastWallpaperVersion = -1
     private var hasCustomWallpaper = false
     private var currentAlbumBmp: Bitmap? = null
-    private var lastMediaPlaying: Boolean? = null
-    private var lastGameSeenMs = System.currentTimeMillis()
     private var alertPulseToggle = false
     private var pixelShiftStep = 0
 
@@ -114,25 +109,16 @@ class MainActivity : AppCompatActivity() {
         BentoBlock("b3", "cpu",           0, 2, 1, 1, "#22D3EE"),
         BentoBlock("b4", "gpu",           1, 2, 1, 1, "#84CC16"),
         BentoBlock("b5", "ram",           2, 2, 1, 1, "#A78BFA"),
-        BentoBlock("b6", "fps",           3, 2, 1, 1, "#F59E0B")
+        BentoBlock("b6", "network",       3, 2, 1, 1, "#FB923C")
     )
     private var lastLayoutSignature = ""
-
-    private data class MacroItem(val label: String, val hotkey: String)
-    private var macros: List<MacroItem> = listOf(
-        MacroItem("🎙 Мут мик.", "Ctrl+Shift+M"),
-        MacroItem("🔴 Запись", "Ctrl+Shift+R"),
-        MacroItem("🎬 Сцена 1", "Ctrl+Shift+1"),
-        MacroItem("🎬 Сцена 2", "Ctrl+Shift+2"),
-        MacroItem("📸 Скриншот", "Win+PrintScreen"),
-        MacroItem("🔇 Звук ПК", "vol_mute")
-    )
-    private var lastObsScenesKey = ""
-
+    private val smartTapModes = mutableMapOf<String, Int>()
     private val blockViews = mutableMapOf<String, View>()
     private var lastPayload: JSONObject? = null
+    private var lastProcSig = ""
+    private var lastAudioSig = ""
+    private var lastObsSig = ""
 
-    private lateinit var gestureDetector: GestureDetector
     private lateinit var rootContainer: View
     private lateinit var rootLayout: View
     private lateinit var ivCustomBg: ImageView
@@ -141,56 +127,54 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvGameName: TextView
     private lateinit var btnUpdateApp: TextView
     private lateinit var btnPreset: TextView
-    private lateinit var metricsGrid: GridLayout
-    private lateinit var tvMiniMedia: TextView
-    private lateinit var standbyOverlay: View
-    private lateinit var tvClockTime: TextView
-    private lateinit var tvClockDate: TextView
-    private lateinit var tvClockMedia: TextView
-    private lateinit var mediaOverlay: View
-    private lateinit var mediaBody: LinearLayout
-    private lateinit var mediaRightCol: LinearLayout
-    private lateinit var ivMediaBackdrop: ImageView
-    private lateinit var ivMediaArt: ImageView
-    private lateinit var tvMediaStatus: TextView
-    private lateinit var tvMediaTitle: TextView
-    private lateinit var tvMediaArtist: TextView
-    private lateinit var audioVisualizer: AudioVisualizerView
-    private lateinit var mediaProgress: ProgressBar
-    private lateinit var tvMediaPos: TextView
-    private lateinit var tvMediaDur: TextView
-    private lateinit var btnPlayPause: ImageView
-    private lateinit var macroOverlay: View
-    private lateinit var obsBar: View
-    private lateinit var btnObsStream: TextView
-    private lateinit var btnObsRecord: TextView
-    private lateinit var obsScenesRow: LinearLayout
-    private lateinit var macroGrid: GridLayout
-    private lateinit var mixerOverlay: View
-    private lateinit var mixerList: LinearLayout
+    private lateinit var viewPager: ViewPager2
+    private lateinit var dotsContainer: LinearLayout
     private lateinit var radialMenu: RadialMenuView
+
+    // 6 Swipeable Page Containers
+    private lateinit var page1BentoGrid: GridLayout
+    private lateinit var page2GraphsGrid: GridLayout
+    private lateinit var page3ProcHeader: TextView
+    private lateinit var page3ProcGrid: GridLayout
+    private lateinit var page4ObsRow: LinearLayout
+    private lateinit var page4ShortcutsGrid: GridLayout
+    private lateinit var page5Art: ImageView
+    private lateinit var page5Title: TextView
+    private lateinit var page5Artist: TextView
+    private lateinit var page5Progress: ProgressBar
+    private lateinit var page5PlayBtn: ImageView
+    private lateinit var page5Clock: TextView
+    private lateinit var page5Date: TextView
+    private lateinit var page5ForecastRow: LinearLayout
+    private lateinit var page6OcView: View
+    private lateinit var page6MixerList: LinearLayout
+
+    // Page 2 Detailed Graph Views
+    private val detailSparks = mutableMapOf<String, SparklineView>()
+    private val detailVals = mutableMapOf<String, TextView>()
+    private val detailSubs = mutableMapOf<String, TextView>()
 
     private val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
     private val secFmt = SimpleDateFormat("ss", Locale.getDefault())
     private val dateFmt = SimpleDateFormat("EEEE, d MMMM", Locale("ru"))
 
-    private val clockAndShiftRunnable = object : Runnable {
+    private val clockRunnable = object : Runnable {
         override fun run() {
             if (isDestroyedFlag) return
             val now = Date()
             val hhmm = timeFmt.format(now)
             val ss = secFmt.format(now)
-            val dateStr = dateFmt.format(now)
+            val dStr = dateFmt.format(now)
 
-            tvClockTime.text = hhmm
-            tvClockDate.text = dateStr.replaceFirstChar { it.uppercase() }
-
-            // Update any inline clock_weather Bento blocks every second
             layoutBlocks.filter { it.type == "clock_weather" }.forEach { b ->
                 val v = blockViews[b.id] ?: return@forEach
                 v.findViewById<TextView>(R.id.tvBlockTime)?.text = hhmm
                 v.findViewById<TextView>(R.id.tvBlockSec)?.text = ss
-                v.findViewById<TextView>(R.id.tvBlockDate)?.text = dateStr
+                v.findViewById<TextView>(R.id.tvBlockDate)?.text = dStr
+            }
+            if (::page5Clock.isInitialized) {
+                page5Clock.text = "$hhmm:$ss"
+                page5Date.text = dStr.replaceFirstChar { it.uppercase() }
             }
 
             pixelShiftStep = (pixelShiftStep + 1) % 120
@@ -198,7 +182,6 @@ class MainActivity : AppCompatActivity() {
                 val offsets = listOf(-3f to -2f, 3f to -2f, 3f to 2f, -3f to 2f, 0f to 0f)
                 val (dx, dy) = offsets[(System.currentTimeMillis() / 120_000L % offsets.size).toInt()]
                 rootLayout.animate().translationX(dx).translationY(dy).setDuration(600).start()
-                standbyOverlay.animate().translationX(dx).translationY(dy).setDuration(600).start()
             }
             mainHandler.postDelayed(this, 1000L)
         }
@@ -217,135 +200,303 @@ class MainActivity : AppCompatActivity() {
         tvGameName = findViewById(R.id.tvGameName)
         btnUpdateApp = findViewById(R.id.btnUpdateApp)
         btnPreset = findViewById(R.id.btnPreset)
-        metricsGrid = findViewById(R.id.metricsGrid)
-        tvMiniMedia = findViewById(R.id.tvMiniMedia)
-        standbyOverlay = findViewById(R.id.standbyOverlay)
-        tvClockTime = findViewById(R.id.tvClockTime)
-        tvClockDate = findViewById(R.id.tvClockDate)
-        tvClockMedia = findViewById(R.id.tvClockMedia)
-        mediaOverlay = findViewById(R.id.mediaOverlay)
-        mediaBody = findViewById(R.id.mediaBody)
-        mediaRightCol = findViewById(R.id.mediaRightCol)
-        ivMediaBackdrop = findViewById(R.id.ivMediaBackdrop)
-        ivMediaArt = findViewById(R.id.ivMediaArt)
-        tvMediaStatus = findViewById(R.id.tvMediaStatus)
-        tvMediaTitle = findViewById(R.id.tvMediaTitle)
-        tvMediaArtist = findViewById(R.id.tvMediaArtist)
-        audioVisualizer = findViewById(R.id.audioVisualizer)
-        mediaProgress = findViewById(R.id.mediaProgress)
-        tvMediaPos = findViewById(R.id.tvMediaPos)
-        tvMediaDur = findViewById(R.id.tvMediaDur)
-        btnPlayPause = findViewById(R.id.btnPlayPause)
-        macroOverlay = findViewById(R.id.macroOverlay)
-        obsBar = findViewById(R.id.obsBar)
-        btnObsStream = findViewById(R.id.btnObsStream)
-        btnObsRecord = findViewById(R.id.btnObsRecord)
-        obsScenesRow = findViewById(R.id.obsScenesRow)
-        macroGrid = findViewById(R.id.macroGrid)
-        mixerOverlay = findViewById(R.id.mixerOverlay)
-        mixerList = findViewById(R.id.mixerList)
+        viewPager = findViewById(R.id.viewPager)
+        dotsContainer = findViewById(R.id.dotsContainer)
         radialMenu = findViewById(R.id.radialMenu)
 
-        ivMediaArt.clipToOutline = true
-        ivMediaArt.outlineProvider = roundOutline(36f)
-
-        findViewById<View>(R.id.btnSettings).setOnClickListener {
-            Toast.makeText(this, "Настрой блоки в студии на ПК: http://127.0.0.1:8765/", Toast.LENGTH_LONG).show()
-        }
-        findViewById<View>(R.id.btnRotate).setOnClickListener { cycleOrientation() }
-        findViewById<View>(R.id.btnDim).setOnClickListener { toggleDim() }
-        findViewById<View>(R.id.btnClockMode).setOnClickListener {
-            manualStandbyOverride = true
-            setStandbyVisible(!isStandbyOpen)
-        }
-        standbyOverlay.setOnClickListener { manualStandbyOverride = true; setStandbyVisible(false) }
-        findViewById<View>(R.id.btnMacros).setOnClickListener { showMacroOverlay(true) }
-        findViewById<View>(R.id.btnMixer).setOnClickListener { showMixerOverlay(true) }
-        findViewById<View>(R.id.btnRadialMenu).setOnClickListener { toggleRadialMenu(true) }
-        radialMenu.onDismiss = { toggleRadialMenu(false) }
-        radialMenu.onSectorSelected = { id ->
-            toggleRadialMenu(false)
-            when (id) {
-                "preset_tiktok"   -> sendPost(presetUrl, JSONObject().put("preset", "tiktok"))
-                "preset_gauges"   -> sendPost(presetUrl, JSONObject().put("preset", "gauges"))
-                "preset_gamer"    -> sendPost(presetUrl, JSONObject().put("preset", "gamer"))
-                "preset_streamer" -> sendPost(presetUrl, JSONObject().put("preset", "streamer"))
-                "preset_oc"       -> sendPost(presetUrl, JSONObject().put("preset", "oc"))
-                "open_mixer"      -> showMixerOverlay(true)
-                "open_macros"     -> showMacroOverlay(true)
-                "open_media"      -> showMediaOverlay(true)
+        val pages = buildAllSixPages()
+        viewPager.adapter = SimplePagesAdapter(pages)
+        viewPager.offscreenPageLimit = 6
+        renderDots(0)
+        viewPager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
+            override fun onPageSelected(position: Int) {
+                renderDots(position)
             }
-        }
-        findViewById<View>(R.id.btnCloseMixer).setOnClickListener { showMixerOverlay(false) }
-        findViewById<View>(R.id.btnCloseMacros).setOnClickListener { showMacroOverlay(false) }
-        tvMiniMedia.setOnClickListener { showMediaOverlay(true) }
-        findViewById<View>(R.id.btnCloseMedia).setOnClickListener { showMediaOverlay(false) }
+        })
+
+        findViewById<View>(R.id.btnDim).setOnClickListener { toggleDim() }
+        findViewById<View>(R.id.btnRotate).setOnClickListener { cycleOrientation() }
         btnUpdateApp.setOnClickListener { triggerUsbSelfUpdate() }
+
         btnPreset.setOnClickListener { v ->
             v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            viewPager.currentItem = 0
             sendPost(presetUrl, JSONObject().put("preset", "next"))
         }
         btnPreset.setOnLongClickListener {
             val names = arrayOf("✨ Главный (4×3)", "🌀 Кольца (4×3)", "🎮 Игровой (3×2)", "📺 Стример (5×3)", "🔥 Разгон (4×3)")
             val ids = arrayOf("tiktok", "gauges", "gamer", "streamer", "oc")
-            AlertDialog.Builder(this)
-                .setTitle("Выбери режим экрана")
-                .setItems(names) { _, which ->
-                    sendPost(presetUrl, JSONObject().put("preset", ids[which]))
-                }
-                .show()
+            AlertDialog.Builder(this).setTitle("Режим главной страницы").setItems(names) { _, w ->
+                viewPager.currentItem = 0
+                sendPost(presetUrl, JSONObject().put("preset", ids[w]))
+            }.show()
             true
         }
 
-        btnObsStream.setOnClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            sendPost(obsUrl, JSONObject().put("action", "toggle_stream"))
-        }
-        btnObsRecord.setOnClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            sendPost(obsUrl, JSONObject().put("action", "toggle_record"))
-        }
-
-        setupBouncyMediaBtn(findViewById(R.id.btnPrev), "prev")
-        setupBouncyMediaBtn(btnPlayPause, "play_pause")
-        setupBouncyMediaBtn(findViewById(R.id.btnNext), "next")
-        setupBouncyMediaBtn(findViewById(R.id.btnVolDown), "vol_down")
-        setupBouncyMediaBtn(findViewById(R.id.btnVolMute), "vol_mute")
-        setupBouncyMediaBtn(findViewById(R.id.btnVolUp), "vol_up")
-
-        gestureDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
-            override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
-                if (e1 == null) return false
-                val dx = e2.x - e1.x; val dy = e2.y - e1.y
-                if (abs(dy) > abs(dx) && abs(dy) > 90 && abs(velocityY) > 120) {
-                    if (dy < 0 && !isMediaOpen && !isMacroOpen) { showMediaOverlay(true); return true }
-                    if (dy > 0 && isMediaOpen) { showMediaOverlay(false); return true }
-                } else if (abs(dx) > abs(dy) && abs(dx) > 90 && abs(velocityX) > 120) {
-                    if (dx < 0 && !isMacroOpen && !isMediaOpen) { showMacroOverlay(true); return true }
-                    if (dx > 0 && isMacroOpen) { showMacroOverlay(false); return true }
-                }
-                return false
+        findViewById<View>(R.id.btnRadialMenu).setOnClickListener { toggleRadialMenu(true) }
+        radialMenu.onDismiss = { toggleRadialMenu(false) }
+        radialMenu.onSectorSelected = { id ->
+            toggleRadialMenu(false)
+            when (id) {
+                "preset_tiktok"   -> { viewPager.currentItem = 0; sendPost(presetUrl, JSONObject().put("preset", "tiktok")) }
+                "preset_gauges"   -> { viewPager.currentItem = 0; sendPost(presetUrl, JSONObject().put("preset", "gauges")) }
+                "preset_gamer"    -> { viewPager.currentItem = 0; sendPost(presetUrl, JSONObject().put("preset", "gamer")) }
+                "preset_streamer" -> { viewPager.currentItem = 0; sendPost(presetUrl, JSONObject().put("preset", "streamer")) }
+                "preset_oc"       -> { viewPager.currentItem = 5 }
+                "open_mixer"      -> { viewPager.currentItem = 5 }
+                "open_macros"     -> { viewPager.currentItem = 3 }
+                "open_media"      -> { viewPager.currentItem = 4 }
             }
-        })
+        }
 
         rebuildBentoGrid()
-        rebuildMacroGrid()
-        applyMediaOrientationLayout()
         applyTheme()
-        applyMediaAccent(mediaAccentColor)
         applyImmersiveMode()
-        mainHandler.post(clockAndShiftRunnable)
+        mainHandler.post(clockRunnable)
         connectWebSocket()
     }
 
-    private fun roundOutline(radius: Float) = object : ViewOutlineProvider() {
-        override fun getOutline(view: View, outline: Outline) {
-            outline.setRoundRect(0, 0, view.width, view.height, radius)
+    private fun buildAllSixPages(): List<View> {
+        val pad = 16
+        // PAGE 1: Custom Bento Dashboard
+        page1BentoGrid = GridLayout(this).apply {
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            setPadding(pad, 6, pad, 6)
+        }
+
+        // PAGE 2: Detailed 2x2 Large Hardware Graphs (Video 00:11)
+        page2GraphsGrid = GridLayout(this).apply {
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            columnCount = 2; rowCount = 2; setPadding(pad, 6, pad, 6)
+        }
+        val graphDefs = listOf(
+            Triple("cpu", "ПРОЦЕССОР", "#22D3EE"),
+            Triple("gpu", "ВИДЕОКАРТА", "#84CC16"),
+            Triple("ram", "ПАМЯТЬ (ОЗУ)", "#A78BFA"),
+            Triple("net", "СЕТЬ / FPS", "#FB923C")
+        )
+        graphDefs.forEachIndexed { idx, (key, title, hex) ->
+            val col = Color.parseColor(hex)
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = makeGlassBlockBg(col)
+                setPadding(24, 18, 24, 14)
+                layoutParams = GridLayout.LayoutParams(GridLayout.spec(idx / 2, 1f), GridLayout.spec(idx % 2, 1f)).apply {
+                    width = 0; height = 0; setMargins(10, 10, 10, 10)
+                }
+            }
+            val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val tvTitle = TextView(this).apply { text = title; setTextColor(col); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); paint.isFakeBoldText = true; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) }
+            val tvSub = TextView(this).apply { text = ""; setTextColor(Color.parseColor("#94A3B8")); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f) }
+            top.addView(tvTitle); top.addView(tvSub)
+            val tvVal = TextView(this).apply { text = "--"; setTextColor(Color.WHITE); setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f); paint.isFakeBoldText = true }
+            val sp = SparklineView(this).apply { layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = 8 } }
+            card.addView(top); card.addView(tvVal); card.addView(sp)
+            detailSparks[key] = sp; detailVals[key] = tvVal; detailSubs[key] = tvSub
+            page2GraphsGrid.addView(card)
+        }
+
+        // PAGE 3: Live Windows Processes Manager (Video 00:13)
+        val page3 = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(pad, 6, pad, 6)
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        page3ProcHeader = TextView(this).apply {
+            text = "ПРОЦЕССЫ · нажми на процесс, чтобы завершить"
+            setTextColor(Color.parseColor("#F85149")); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); paint.isFakeBoldText = true
+            setPadding(8, 2, 8, 8)
+        }
+        val procScroll = ScrollView(this).apply { layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f) }
+        page3ProcGrid = GridLayout(this).apply { columnCount = 2; layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT) }
+        procScroll.addView(page3ProcGrid)
+        page3.addView(page3ProcHeader); page3.addView(procScroll)
+
+        // PAGE 4: 4x3 Quick Windows Shortcuts Launcher + OBS Bar (Video 00:18)
+        val page4 = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(pad, 6, pad, 6)
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        page4ObsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE; setPadding(4, 0, 4, 8)
+        }
+        page4ShortcutsGrid = GridLayout(this).apply {
+            columnCount = 4; rowCount = 3
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        val shortcuts = listOf(
+            Triple("💻", "Терминал",   "sys:terminal" to "#22C55E"),
+            Triple("📁", "Файлы",      "sys:files"    to "#F59E0B"),
+            Triple("🌐", "Браузер",    "sys:browser"  to "#38BDF8"),
+            Triple("⚙",  "Настройки",  "sys:settings" to "#60A5FA"),
+            Triple("🧮", "Калькулятор","sys:calc"     to "#A78BFA"),
+            Triple("📊", "Диспетчер",  "sys:taskmgr"  to "#10B981"),
+            Triple("✂",  "Ножницы",    "sys:snip"     to "#F43F5E"),
+            Triple("🧹", "Очист. ОЗУ", "sys:clean_ram" to "#2DD4BF"),
+            Triple("🔇", "Мут звука",  "vol_mute"     to "#FB923C"),
+            Triple("📸", "Скриншот",   "Win+PrintScreen" to "#34D399"),
+            Triple("🌙", "Выкл. экран","sys:screen_off" to "#6366F1"),
+            Triple("🔒", "Блокировка", "sys:lock"     to "#EF4444")
+        )
+        shortcuts.forEachIndexed { idx, (icon, label, pair) ->
+            val (cmd, hex) = pair
+            val col = Color.parseColor(hex)
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                background = makeGlassBlockBg(col)
+                setPadding(10, 10, 10, 10)
+                layoutParams = GridLayout.LayoutParams(GridLayout.spec(idx / 4, 1f), GridLayout.spec(idx % 4, 1f)).apply {
+                    width = 0; height = 0; setMargins(8, 8, 8, 8)
+                }
+                setOnClickListener { v ->
+                    v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    v.animate().scaleX(0.92f).scaleY(0.92f).setDuration(75).withEndAction {
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(100).start()
+                    }.start()
+                    sendPost(macroUrl, JSONObject().put("hotkey", cmd))
+                }
+            }
+            val tvI = TextView(this).apply { text = icon; setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f); gravity = Gravity.CENTER }
+            val tvL = TextView(this).apply { text = label; setTextColor(Color.WHITE); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); paint.isFakeBoldText = true; gravity = Gravity.CENTER; setPadding(0, 6, 0, 0) }
+            tile.addView(tvI); tile.addView(tvL)
+            page4ShortcutsGrid.addView(tile)
+        }
+        page4.addView(page4ObsRow); page4.addView(page4ShortcutsGrid)
+
+        // PAGE 5: Fullscreen Media Player + 5-Day Weather Forecast (Video 00:36)
+        val page5 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; setPadding(pad, 10, pad, 10); gravity = Gravity.CENTER_VERTICAL
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        val p5Left = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; background = makeGlassBlockBg(Color.parseColor("#38BDF8"))
+            setPadding(24, 20, 24, 20)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.15f).apply { marginEnd = 14 }
+        }
+        val p5Top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        page5Art = ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(160, 160).apply { marginEnd = 20 }
+            scaleType = ImageView.ScaleType.CENTER_CROP; background = makeGlassBlockBg(Color.parseColor("#38BDF8"))
+            clipToOutline = true; outlineProvider = roundOutline(28f)
+        }
+        val p5Meta = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) }
+        page5Title = TextView(this).apply { text = "Ничего не играет"; setTextColor(Color.WHITE); setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f); paint.isFakeBoldText = true; maxLines = 2 }
+        page5Artist = TextView(this).apply { text = "Включи музыку на ПК"; setTextColor(Color.parseColor("#94A3B8")); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); maxLines = 1 }
+        p5Meta.addView(page5Title); p5Meta.addView(page5Artist)
+        p5Top.addView(page5Art); p5Top.addView(p5Meta)
+
+        page5Progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 1000; layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 12).apply { topMargin = 20; bottomMargin = 20 }
+            progressTintList = ColorStateList.valueOf(Color.parseColor("#38BDF8"))
+        }
+        val p5Ctrls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        fun mkIconBtn(resId: Int, sz: Int, action: String) = ImageView(this).apply {
+            setImageResource(resId); layoutParams = LinearLayout.LayoutParams(sz, sz).apply { marginEnd = 18 }
+            setPadding(16, 16, 16, 16); background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#26FFFFFF")) }
+            setOnClickListener { v -> v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); sendPost(mediaUrl, JSONObject().put("action", action)) }
+        }
+        page5PlayBtn = mkIconBtn(R.drawable.ic_play, 112, "play_pause").apply {
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#38BDF8")) }
+        }
+        p5Ctrls.addView(mkIconBtn(R.drawable.ic_prev, 88, "prev"))
+        p5Ctrls.addView(page5PlayBtn)
+        p5Ctrls.addView(mkIconBtn(R.drawable.ic_next, 88, "next"))
+        p5Ctrls.addView(mkIconBtn(R.drawable.ic_vol_down, 76, "vol_down"))
+        p5Ctrls.addView(mkIconBtn(R.drawable.ic_vol_up, 76, "vol_up"))
+        p5Left.addView(p5Top); p5Left.addView(page5Progress); p5Left.addView(p5Ctrls)
+
+        val p5Right = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+            background = makeGlassBlockBg(Color.parseColor("#22D3EE")); setPadding(20, 20, 20, 20)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+        }
+        page5Clock = TextView(this).apply { text = "12:00:00"; setTextColor(Color.WHITE); setTextSize(TypedValue.COMPLEX_UNIT_SP, 42f); fontFeatureSettings = "tnum" }
+        page5Date = TextView(this).apply { text = ""; setTextColor(Color.parseColor("#94A3B8")); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); setPadding(0, 0, 0, 18) }
+        page5ForecastRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        p5Right.addView(page5Clock); p5Right.addView(page5Date); p5Right.addView(page5ForecastRow)
+        page5.addView(p5Left); page5.addView(p5Right)
+
+        // PAGE 6: NVAPI GPU Overclock + Per-App Volume Mixer
+        val page6 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; setPadding(pad, 10, pad, 10)
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        page6OcView = LayoutInflater.from(this).inflate(R.layout.block_oc_controls, page6, false).apply {
+            background = makeGlassBlockBg(Color.parseColor("#F97316"))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { marginEnd = 12 }
+        }
+        fun wireOcBtn(id: Int, prof: String) {
+            page6OcView.findViewById<View>(id).setOnClickListener { btn ->
+                btn.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                sendPost(ocUrl, JSONObject().put("profile", prof))
+            }
+        }
+        wireOcBtn(R.id.btnOcStock, "stock"); wireOcBtn(R.id.btnOcMild, "mild")
+        wireOcBtn(R.id.btnOcStandard, "standard"); wireOcBtn(R.id.btnOcExtreme, "extreme")
+
+        val p6Right = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; background = makeGlassBlockBg(Color.parseColor("#38BDF8")); setPadding(18, 14, 18, 14)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.15f)
+        }
+        p6Right.addView(TextView(this).apply { text = "🎚 МИКШЕР ГРОМКОСТИ WINDOWS"; setTextColor(Color.parseColor("#38BDF8")); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); paint.isFakeBoldText = true; setPadding(0, 0, 0, 10) })
+        val mixScroll = ScrollView(this).apply { layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f) }
+        page6MixerList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        mixScroll.addView(page6MixerList); p6Right.addView(mixScroll)
+        page6.addView(page6OcView); page6.addView(p6Right)
+
+        return listOf(page1BentoGrid, page2GraphsGrid, page3, page4, page5, page6)
+    }
+
+    private fun renderDots(activeIdx: Int) {
+        dotsContainer.removeAllViews()
+        for (i in 0 until 6) {
+            val active = i == activeIdx
+            val dot = View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(if (active) 28 else 10, 10).apply { setMargins(6, 0, 6, 0) }
+                background = GradientDrawable().apply {
+                    cornerRadius = 10f
+                    setColor(if (active) Color.WHITE else Color.parseColor("#4DFFFFFF"))
+                }
+            }
+            dotsContainer.addView(dot)
         }
     }
 
-    private fun parseColorSafe(hex: String, fallback: Int): Int =
-        try { Color.parseColor(hex) } catch (_: Exception) { fallback }
+    private class SimplePagesAdapter(private val pages: List<View>) : RecyclerView.Adapter<SimplePagesAdapter.VH>() {
+        class VH(val container: FrameLayout) : RecyclerView.ViewHolder(container)
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+            val fl = FrameLayout(parent.context).apply {
+                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            }
+            return VH(fl)
+        }
+        override fun onBindViewHolder(holder: VH, position: Int) {
+            holder.container.removeAllViews()
+            val p = pages[position]
+            (p.parent as? ViewGroup)?.removeView(p)
+            holder.container.addView(p)
+        }
+        override fun getItemCount() = pages.size
+    }
+
+    private fun toggleRadialMenu(show: Boolean) {
+        if (show) {
+            radialMenu.alpha = 0f; radialMenu.scaleX = 0.85f; radialMenu.scaleY = 0.85f
+            radialMenu.visibility = View.VISIBLE
+            radialMenu.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(180).start()
+        } else {
+            radialMenu.animate().alpha(0f).scaleX(0.88f).scaleY(0.88f).setDuration(150).withEndAction { radialMenu.visibility = View.GONE }.start()
+        }
+    }
+
+    private fun roundOutline(radius: Float) = object : ViewOutlineProvider() {
+        override fun getOutline(view: View, outline: Outline) { outline.setRoundRect(0, 0, view.width, view.height, radius) }
+    }
+
+    private fun parseColorSafe(hex: String, fallback: Int): Int = try { Color.parseColor(hex) } catch (_: Exception) { fallback }
 
     private fun getBatteryText(): String {
         val intent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return ""
@@ -354,40 +505,25 @@ class MainActivity : AppCompatActivity() {
         val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
         val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
         if (level < 0) return ""
-        val pct = (level * 100f / scale.coerceAtLeast(1)).roundToInt()
-        return " · 🔋 $pct%" + if (charging) " ⚡" else ""
+        return " · 🔋 ${(level * 100f / scale.coerceAtLeast(1)).roundToInt()}%" + if (charging) " ⚡" else ""
     }
 
     private fun makeGlassBlockBg(accent: Int, criticalPulse: Boolean = false): GradientDrawable {
         val th = themes[currentTheme] ?: themes["midnight"]!!
-        if (criticalPulse) {
-            return GradientDrawable().apply {
-                setColor(Color.argb(215, 78, 16, 20))
-                setStroke(4, Color.parseColor("#F85149"))
-                cornerRadius = 34f
-            }
-        }
-        val alpha = if (hasCustomWallpaper) 180 else 210
-        val topCol = Color.argb(
-            alpha,
-            (Color.red(th.card) * 4 + Color.red(accent)) / 5,
-            (Color.green(th.card) * 4 + Color.green(accent)) / 5,
-            (Color.blue(th.card) * 4 + Color.blue(accent)) / 5
-        )
+        if (criticalPulse) return GradientDrawable().apply { setColor(Color.argb(215, 78, 16, 20)); setStroke(4, Color.parseColor("#F85149")); cornerRadius = 32f }
+        val alpha = if (hasCustomWallpaper) 175 else 210
+        val topCol = Color.argb(alpha, (Color.red(th.card) * 4 + Color.red(accent)) / 5, (Color.green(th.card) * 4 + Color.green(accent)) / 5, (Color.blue(th.card) * 4 + Color.blue(accent)) / 5)
         val botCol = Color.argb(alpha, Color.red(th.card), Color.green(th.card), Color.blue(th.card))
-        val stroke = Color.argb(85, Color.red(accent), Color.green(accent), Color.blue(accent))
         return GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(topCol, botCol)).apply {
-            cornerRadius = 34f
-            setStroke(2, stroke)
+            cornerRadius = 32f; setStroke(2, Color.argb(85, Color.red(accent), Color.green(accent), Color.blue(accent)))
         }
     }
 
     private fun rebuildBentoGrid() {
-        metricsGrid.removeAllViews()
+        page1BentoGrid.removeAllViews()
         blockViews.clear()
-
-        metricsGrid.columnCount = layoutCols.coerceIn(2, 6)
-        metricsGrid.rowCount = layoutRows.coerceIn(2, 5)
+        page1BentoGrid.columnCount = layoutCols.coerceIn(2, 6)
+        page1BentoGrid.rowCount = layoutRows.coerceIn(2, 5)
 
         val inflater = LayoutInflater.from(this)
         val th = themes[currentTheme] ?: themes["midnight"]!!
@@ -395,41 +531,26 @@ class MainActivity : AppCompatActivity() {
         layoutBlocks.forEach { b ->
             val accent = parseColorSafe(b.colorHex, th.accent)
             val view = when (b.type) {
-                "clock_weather" -> inflater.inflate(R.layout.block_clock_weather, metricsGrid, false)
+                "clock_weather" -> inflater.inflate(R.layout.block_clock_weather, page1BentoGrid, false)
                 "oc_controls" -> {
-                    val v = inflater.inflate(R.layout.block_oc_controls, metricsGrid, false)
-                    fun wireOc(id: Int, prof: String) {
-                        v.findViewById<View>(id).setOnClickListener { btn ->
-                            btn.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                            btn.animate().scaleX(0.92f).scaleY(0.92f).setDuration(70).withEndAction {
-                                btn.animate().scaleX(1f).scaleY(1f).setDuration(100).start()
-                            }.start()
-                            sendPost(ocUrl, JSONObject().put("profile", prof))
-                        }
-                    }
-                    wireOc(R.id.btnOcStock, "stock")
-                    wireOc(R.id.btnOcMild, "mild")
-                    wireOc(R.id.btnOcStandard, "standard")
-                    wireOc(R.id.btnOcExtreme, "extreme")
+                    val v = inflater.inflate(R.layout.block_oc_controls, page1BentoGrid, false)
+                    fun wire(id: Int, p: String) { v.findViewById<View>(id).setOnClickListener { btn -> btn.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); sendPost(ocUrl, JSONObject().put("profile", p)) } }
+                    wire(R.id.btnOcStock, "stock"); wire(R.id.btnOcMild, "mild"); wire(R.id.btnOcStandard, "standard"); wire(R.id.btnOcExtreme, "extreme")
                     v
                 }
                 "media_player" -> {
-                    val v = inflater.inflate(R.layout.block_media_player, metricsGrid, false)
+                    val v = inflater.inflate(R.layout.block_media_player, page1BentoGrid, false)
                     val art = v.findViewById<ImageView>(R.id.ivBlkArt)
-                    art.clipToOutline = true
-                    art.outlineProvider = roundOutline(24f)
+                    art.clipToOutline = true; art.outlineProvider = roundOutline(24f)
                     currentAlbumBmp?.let { art.setImageBitmap(it) }
-                    setupBouncyMediaBtn(v.findViewById(R.id.btnBlkPrev), "prev")
-                    setupBouncyMediaBtn(v.findViewById(R.id.btnBlkPlay), "play_pause")
-                    setupBouncyMediaBtn(v.findViewById(R.id.btnBlkNext), "next")
-                    setupBouncyMediaBtn(v.findViewById(R.id.btnBlkVolDown), "vol_down")
-                    setupBouncyMediaBtn(v.findViewById(R.id.btnBlkVolUp), "vol_up")
+                    fun wBtn(id: Int, act: String) { v.findViewById<View>(id).setOnClickListener { it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); sendPost(mediaUrl, JSONObject().put("action", act)) } }
+                    wBtn(R.id.btnBlkPrev, "prev"); wBtn(R.id.btnBlkPlay, "play_pause"); wBtn(R.id.btnBlkNext, "next"); wBtn(R.id.btnBlkVolDown, "vol_down"); wBtn(R.id.btnBlkVolUp, "vol_up")
                     v
                 }
                 else -> {
-                    val v = inflater.inflate(R.layout.block_metric, metricsGrid, false)
+                    val v = inflater.inflate(R.layout.block_metric, page1BentoGrid, false)
                     v.findViewById<TextView>(R.id.tvBlkLabel).setTextColor(accent)
-                    v.findViewById<TextView>(R.id.tvBlkVal).setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f * currentFontScale)
+                    v.findViewById<TextView>(R.id.tvBlkVal).setTextSize(TypedValue.COMPLEX_UNIT_SP, 25f * currentFontScale)
                     val useGauge = b.style == "gauge"
                     v.findViewById<View>(R.id.blkSpark).visibility = if (useGauge) View.GONE else View.VISIBLE
                     v.findViewById<View>(R.id.blkGauge).visibility = if (useGauge) View.VISIBLE else View.GONE
@@ -441,61 +562,29 @@ class MainActivity : AppCompatActivity() {
                     v
                 }
             }
-
-            if (b.type != "clock_weather") {
-                view.background = makeGlassBlockBg(accent)
-            } else {
-                view.background = null
+            view.background = if (b.type == "clock_weather") null else makeGlassBlockBg(accent)
+            val cx = b.x.coerceIn(0, layoutCols - 1); val cy = b.y.coerceIn(0, layoutRows - 1)
+            val cw = b.w.coerceIn(1, layoutCols - cx); val ch = b.h.coerceIn(1, layoutRows - cy)
+            view.layoutParams = GridLayout.LayoutParams(GridLayout.spec(cy, ch, ch.toFloat()), GridLayout.spec(cx, cw, cw.toFloat())).apply {
+                width = 0; height = 0; setMargins(7, 7, 7, 7)
             }
-
-            val cx = b.x.coerceIn(0, layoutCols - 1)
-            val cy = b.y.coerceIn(0, layoutRows - 1)
-            val cw = b.w.coerceIn(1, layoutCols - cx)
-            val ch = b.h.coerceIn(1, layoutRows - cy)
-
-            val params = GridLayout.LayoutParams(
-                GridLayout.spec(cy, ch, ch.toFloat()),
-                GridLayout.spec(cx, cw, cw.toFloat())
-            ).apply {
-                width = 0
-                height = 0
-                setMargins(8, 8, 8, 8)
-            }
-            view.layoutParams = params
             blockViews[b.id] = view
-            metricsGrid.addView(view)
+            page1BentoGrid.addView(view)
         }
     }
 
     private fun applyTheme() {
         val th = themes[currentTheme] ?: themes["midnight"]!!
         rootContainer.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(th.bgTop, th.bgBot))
-        macroOverlay.setBackgroundColor(Color.argb(245, Color.red(th.bgBot), Color.green(th.bgBot), Color.blue(th.bgBot)))
         layoutBlocks.forEach { b ->
             val v = blockViews[b.id] ?: return@forEach
             val accent = parseColorSafe(b.colorHex, th.accent)
             if (b.type != "clock_weather") v.background = makeGlassBlockBg(accent)
-            if (b.type != "clock_weather" && b.type != "media_player" && b.type != "oc_controls") {
-                v.findViewById<TextView>(R.id.tvBlkVal)?.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f * currentFontScale)
-            }
-        }
-        rebuildMacroGrid()
-    }
-
-    private fun setStandbyVisible(show: Boolean) {
-        if (show == isStandbyOpen) return
-        isStandbyOpen = show
-        if (show) {
-            standbyOverlay.alpha = 0f; standbyOverlay.visibility = View.VISIBLE
-            standbyOverlay.animate().alpha(1f).setDuration(260).start()
-        } else {
-            standbyOverlay.animate().alpha(0f).setDuration(200).withEndAction { standbyOverlay.visibility = View.GONE }.start()
         }
     }
 
     private fun fetchCustomWallpaper() {
-        val req = Request.Builder().url(wallpaperUrl).build()
-        client.newCall(req).enqueue(object : okhttp3.Callback {
+        client.newCall(Request.Builder().url(wallpaperUrl).build()).enqueue(object : okhttp3.Callback {
             override fun onFailure(call: okhttp3.Call, e: java.io.IOException) { mainHandler.post { clearCustomWallpaper() } }
             override fun onResponse(call: okhttp3.Call, response: Response) {
                 response.use { res ->
@@ -505,26 +594,19 @@ class MainActivity : AppCompatActivity() {
                             val isGif = bytes.size > 6 && bytes[0] == 0x47.toByte() && bytes[1] == 0x49.toByte() && bytes[2] == 0x46.toByte()
                             if (isGif && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                                 try {
-                                    val src = ImageDecoder.createSource(ByteBuffer.wrap(bytes))
-                                    val drw = ImageDecoder.decodeDrawable(src)
+                                    val drw = ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes)))
                                     mainHandler.post {
-                                        hasCustomWallpaper = true
-                                        ivCustomBg.setImageDrawable(drw)
+                                        hasCustomWallpaper = true; ivCustomBg.setImageDrawable(drw)
                                         if (drw is AnimatedImageDrawable) drw.start()
-                                        ivCustomBg.visibility = View.VISIBLE
-                                        customBgScrim.visibility = View.VISIBLE
-                                        applyTheme()
+                                        ivCustomBg.visibility = View.VISIBLE; customBgScrim.visibility = View.VISIBLE; applyTheme()
                                     }
                                     return
                                 } catch (_: Exception) {}
                             }
-                            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                            if (bmp != null) {
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { bmp ->
                                 mainHandler.post {
-                                    hasCustomWallpaper = true
-                                    ivCustomBg.setImageBitmap(bmp); ivCustomBg.visibility = View.VISIBLE
-                                    customBgScrim.visibility = View.VISIBLE
-                                    applyTheme()
+                                    hasCustomWallpaper = true; ivCustomBg.setImageBitmap(bmp)
+                                    ivCustomBg.visibility = View.VISIBLE; customBgScrim.visibility = View.VISIBLE; applyTheme()
                                 }
                                 return
                             }
@@ -537,183 +619,43 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun clearCustomWallpaper() {
-        hasCustomWallpaper = false
-        ivCustomBg.setImageBitmap(null); ivCustomBg.visibility = View.GONE; customBgScrim.visibility = View.GONE
-        applyTheme()
+        hasCustomWallpaper = false; ivCustomBg.setImageBitmap(null); ivCustomBg.visibility = View.GONE; customBgScrim.visibility = View.GONE; applyTheme()
+    }
+
+    private fun fetchAlbumArt() {
+        client.newCall(Request.Builder().url(mediaArtUrl).build()).enqueue(object : okhttp3.Callback {
+            override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {}
+            override fun onResponse(call: okhttp3.Call, response: Response) {
+                response.use { res ->
+                    if (res.code == 200) {
+                        val bytes = res.body?.bytes()
+                        if (bytes != null && bytes.isNotEmpty()) {
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { bmp ->
+                                mainHandler.post {
+                                    currentAlbumBmp = bmp
+                                    page5Art.setImageBitmap(bmp)
+                                    layoutBlocks.filter { it.type == "media_player" }.forEach { b ->
+                                        blockViews[b.id]?.findViewById<ImageView>(R.id.ivBlkArt)?.setImageBitmap(bmp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        })
     }
 
     private fun triggerUsbSelfUpdate() {
         btnUpdateApp.text = "⏳ ..."; btnUpdateApp.isEnabled = false
         val req = Request.Builder().url(updateApkUrl).post("{}".toRequestBody("application/json; charset=utf-8".toMediaType())).build()
         client.newCall(req).enqueue(object : okhttp3.Callback {
-            override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
-                mainHandler.post { btnUpdateApp.text = "⬇ Обновить"; btnUpdateApp.isEnabled = true }
-            }
+            override fun onFailure(call: okhttp3.Call, e: java.io.IOException) { mainHandler.post { btnUpdateApp.text = "⬇ Обновить"; btnUpdateApp.isEnabled = true } }
             override fun onResponse(call: okhttp3.Call, response: Response) {
                 val txt = response.body?.string() ?: ""; response.close()
-                mainHandler.post {
-                    btnUpdateApp.text = "⬇ Обновить"; btnUpdateApp.isEnabled = true
-                    Toast.makeText(this@MainActivity, if (txt.contains("\"ok\":true")) "Обновлено!" else "Ошибка APK", Toast.LENGTH_SHORT).show()
-                }
+                mainHandler.post { btnUpdateApp.text = "⬇ Обновить"; btnUpdateApp.isEnabled = true; Toast.makeText(this@MainActivity, if (txt.contains("\"ok\":true")) "Обновлено!" else "Ошибка APK", Toast.LENGTH_SHORT).show() }
             }
         })
-    }
-
-    private fun applyMediaOrientationLayout() {
-        val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        mediaBody.orientation = if (isLandscape) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-        val rp = mediaRightCol.layoutParams as LinearLayout.LayoutParams
-        if (isLandscape) { rp.width = 0; rp.weight = 1f } else { rp.width = LinearLayout.LayoutParams.MATCH_PARENT; rp.weight = 0f }
-        mediaRightCol.layoutParams = rp
-    }
-
-    private fun setupBouncyMediaBtn(view: View, action: String) {
-        view.setOnClickListener { v ->
-            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            v.animate().scaleX(0.88f).scaleY(0.88f).setDuration(75).withEndAction {
-                v.animate().scaleX(1f).scaleY(1f).setDuration(110).start()
-            }.start()
-            sendPost(mediaUrl, JSONObject().put("action", action))
-        }
-    }
-
-    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        gestureDetector.onTouchEvent(ev)
-        return super.dispatchTouchEvent(ev)
-    }
-
-    private fun showMediaOverlay(show: Boolean) {
-        if (show == isMediaOpen) return
-        isMediaOpen = show
-        val h = window.decorView.height.toFloat().coerceAtLeast(800f)
-        if (show) {
-            mediaOverlay.visibility = View.VISIBLE; mediaOverlay.translationY = h
-            mediaOverlay.animate().translationY(0f).setDuration(240).start()
-        } else {
-            mediaOverlay.animate().translationY(h).setDuration(200).withEndAction { mediaOverlay.visibility = View.GONE }.start()
-        }
-    }
-
-
-    private fun toggleRadialMenu(show: Boolean) {
-        if (show) {
-            radialMenu.alpha = 0f
-            radialMenu.scaleX = 0.85f; radialMenu.scaleY = 0.85f
-            radialMenu.visibility = View.VISIBLE
-            radialMenu.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(180).start()
-        } else {
-            radialMenu.animate().alpha(0f).scaleX(0.88f).scaleY(0.88f).setDuration(150).withEndAction {
-                radialMenu.visibility = View.GONE
-            }.start()
-        }
-    }
-
-    private fun showMixerOverlay(show: Boolean) {
-        if (show == isMixerOpen) return
-        isMixerOpen = show
-        if (show) {
-            mixerOverlay.alpha = 0f
-            mixerOverlay.visibility = View.VISIBLE
-            mixerOverlay.animate().alpha(1f).setDuration(200).start()
-        } else {
-            mixerOverlay.animate().alpha(0f).setDuration(180).withEndAction {
-                mixerOverlay.visibility = View.GONE
-            }.start()
-        }
-    }
-
-    private fun updateAudioMixer(d: JSONObject) {
-        val arr = d.optJSONArray("audioSessions") ?: return
-        val sig = arr.toString()
-        if (sig == lastAudioSignature) return
-        lastAudioSignature = sig
-
-        mixerList.removeAllViews()
-        val th = themes[currentTheme] ?: themes["midnight"]!!
-        if (arr.length() == 0) {
-            val empty = TextView(this).apply {
-                text = "Нет активных приложений со звуком"
-                setTextColor(Color.parseColor("#8B949E"))
-                setPadding(16, 24, 16, 24)
-            }
-            mixerList.addView(empty)
-            return
-        }
-
-        for (i in 0 until arr.length()) {
-            val o = arr.optJSONObject(i) ?: continue
-            val pid = o.optInt("pid")
-            val name = o.optString("name", "App")
-            val vol = o.optInt("volume", 100)
-            val muted = o.optBoolean("muted", false)
-
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = android.view.Gravity.CENTER_VERTICAL
-                background = makeGlassBlockBg(th.accent)
-                setPadding(24, 16, 24, 16)
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = 14 }
-            }
-
-            val tvName = TextView(this).apply {
-                text = name
-                setTextColor(Color.WHITE)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                layoutParams = LinearLayout.LayoutParams(200, LinearLayout.LayoutParams.WRAP_CONTENT)
-            }
-
-            val tvPct = TextView(this).apply {
-                text = if (muted) "MUTE" else "$vol%"
-                setTextColor(if (muted) Color.parseColor("#F85149") else th.accent)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                layoutParams = LinearLayout.LayoutParams(100, LinearLayout.LayoutParams.WRAP_CONTENT)
-            }
-
-            val seek = SeekBar(this).apply {
-                max = 100
-                progress = vol
-                progressTintList = ColorStateList.valueOf(th.accent)
-                thumbTintList = ColorStateList.valueOf(th.accent)
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                        if (fromUser) tvPct.text = "$progress%"
-                    }
-                    override fun onStartTrackingTouch(sb: SeekBar?) {}
-                    override fun onStopTrackingTouch(sb: SeekBar?) {
-                        val p = sb?.progress ?: return
-                        sendPost(audioUrl, JSONObject().put("pid", pid).put("volume", p).put("muted", false))
-                    }
-                })
-            }
-
-            val btnMute = TextView(this).apply {
-                text = if (muted) "🔇" else "🔊"
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-                setPadding(20, 6, 6, 6)
-                setOnClickListener { v ->
-                    v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                    sendPost(audioUrl, JSONObject().put("pid", pid).put("muted", !muted))
-                }
-            }
-
-            row.addView(tvName); row.addView(seek); row.addView(tvPct); row.addView(btnMute)
-            mixerList.addView(row)
-        }
-    }
-
-    private fun showMacroOverlay(show: Boolean) {
-        if (show == isMacroOpen) return
-        isMacroOpen = show
-        val w = window.decorView.width.toFloat().coerceAtLeast(800f)
-        if (show) {
-            macroOverlay.visibility = View.VISIBLE; macroOverlay.translationX = w
-            macroOverlay.animate().translationX(0f).setDuration(220).start()
-        } else {
-            macroOverlay.animate().translationX(w).setDuration(200).withEndAction { macroOverlay.visibility = View.GONE }.start()
-        }
     }
 
     private fun sendPost(url: String, json: JSONObject) {
@@ -724,251 +666,9 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
-    private fun fetchAlbumArt() {
-        val req = Request.Builder().url(mediaArtUrl).build()
-        client.newCall(req).enqueue(object : okhttp3.Callback {
-            override fun onFailure(call: okhttp3.Call, e: java.io.IOException) { mainHandler.post { clearAlbumArt() } }
-            override fun onResponse(call: okhttp3.Call, response: Response) {
-                response.use { res ->
-                    if (res.code == 200) {
-                        val bytes = res.body?.bytes()
-                        if (bytes != null && bytes.isNotEmpty()) {
-                            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                            if (bmp != null) {
-                                val blurred = fastBlur(bmp, 12)
-                                val vibrant = extractVibrantColor(bmp)
-                                mainHandler.post {
-                                    currentAlbumBmp = bmp
-                                    ivMediaArt.setImageBitmap(bmp); ivMediaArt.visibility = View.VISIBLE
-                                    ivMediaBackdrop.setImageBitmap(blurred)
-                                    applyMediaAccent(vibrant)
-                                    layoutBlocks.filter { it.type == "media_player" }.forEach { b ->
-                                        blockViews[b.id]?.findViewById<ImageView>(R.id.ivBlkArt)?.setImageBitmap(bmp)
-                                    }
-                                }
-                                return
-                            }
-                        }
-                    }
-                    mainHandler.post { clearAlbumArt() }
-                }
-            }
-        })
-    }
-
-    private fun clearAlbumArt() {
-        currentAlbumBmp = null
-        ivMediaArt.visibility = View.GONE
-        ivMediaBackdrop.setImageBitmap(null)
-        applyMediaAccent((themes[currentTheme] ?: themes["midnight"]!!).accent)
-        layoutBlocks.filter { it.type == "media_player" }.forEach { b ->
-            blockViews[b.id]?.findViewById<ImageView>(R.id.ivBlkArt)?.setImageBitmap(null)
-        }
-    }
-
-    private fun applyMediaAccent(color: Int) {
-        mediaAccentColor = color
-        tvMediaStatus.setTextColor(color)
-        audioVisualizer.setAccentColor(color)
-        mediaProgress.progressTintList = ColorStateList.valueOf(color)
-        mediaProgress.progressBackgroundTintList = ColorStateList.valueOf(Color.parseColor("#33FFFFFF"))
-        btnPlayPause.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) }
-        layoutBlocks.filter { it.type == "media_player" }.forEach { b ->
-            val v = blockViews[b.id] ?: return@forEach
-            v.findViewById<ProgressBar>(R.id.pbBlkMedia)?.progressTintList = ColorStateList.valueOf(color)
-            v.findViewById<ImageView>(R.id.btnBlkPlay)?.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) }
-        }
-    }
-
-    private fun extractVibrantColor(bmp: Bitmap): Int {
-        val small = Bitmap.createScaledBitmap(bmp, 16, 16, true)
-        var bestColor = Color.parseColor("#38BDF8"); var bestScore = -1f
-        val hsv = FloatArray(3)
-        for (y in 0 until 16) for (x in 0 until 16) {
-            Color.colorToHSV(small.getPixel(x, y), hsv)
-            if (hsv[2] > 0.28f && hsv[1] > 0.25f) {
-                val sc = hsv[1] * 1.4f + hsv[2] * 0.6f
-                if (sc > bestScore) { bestScore = sc; hsv[2] = hsv[2].coerceIn(0.68f, 0.96f); hsv[1] = hsv[1].coerceIn(0.50f, 0.92f); bestColor = Color.HSVToColor(hsv) }
-            }
-        }
-        small.recycle(); return bestColor
-    }
-
-    private fun fastBlur(src: Bitmap, radius: Int): Bitmap {
-        val w = 48; val h = 48
-        val bmp = Bitmap.createScaledBitmap(src, w, h, true)
-        val pix = IntArray(w * h); bmp.getPixels(pix, 0, w, 0, 0, w, h)
-        val tmp = IntArray(w * h); val r = radius.coerceIn(2, 16)
-        repeat(2) {
-            for (y in 0 until h) for (x in 0 until w) {
-                var rs = 0; var gs = 0; var bs = 0; var cnt = 0
-                for (dx in -r..r) { val c = pix[y * w + (x + dx).coerceIn(0, w - 1)]; rs += Color.red(c); gs += Color.green(c); bs += Color.blue(c); cnt++ }
-                tmp[y * w + x] = Color.rgb(rs / cnt, gs / cnt, bs / cnt)
-            }
-            for (y in 0 until h) for (x in 0 until w) {
-                var rs = 0; var gs = 0; var bs = 0; var cnt = 0
-                for (dy in -r..r) { val c = tmp[(y + dy).coerceIn(0, h - 1) * w + x]; rs += Color.red(c); gs += Color.green(c); bs += Color.blue(c); cnt++ }
-                pix[y * w + x] = Color.rgb(rs / cnt, gs / cnt, bs / cnt)
-            }
-        }
-        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        out.setPixels(pix, 0, w, 0, 0, w, h); bmp.recycle(); return out
-    }
-
-    private fun formatTime(sec: Double?): String {
-        if (sec == null || sec.isNaN() || sec < 0) return "0:00"
-        val total = sec.roundToInt()
-        return "%d:%02d".format(total / 60, total % 60)
-    }
-
-    private fun macroAccentFor(idx: Int, label: String): Int {
-        val low = label.lowercase()
-        return when {
-            "запис" in low || "стрим" in low || "rec" in low -> Color.parseColor("#F85149")
-            "мут" in low || "мик" in low || "mic" in low -> Color.parseColor("#FF7B72")
-            "сцен" in low || "scene" in low -> Color.parseColor("#A371F7")
-            "скрин" in low || "shot" in low -> Color.parseColor("#3FB950")
-            "звук" in low || "vol" in low -> Color.parseColor("#D29922")
-            else -> listOf("#58A6FF", "#A371F7", "#3FB950", "#FF8A50", "#F85149", "#2DD4BF")[idx % 6].let { Color.parseColor(it) }
-        }
-    }
-
-    private fun splitIconAndTitle(raw: String): Pair<String, String> {
-        val trimmed = raw.trim(); val sp = trimmed.indexOf(' ')
-        return if (sp in 1..4) trimmed.substring(0, sp) to trimmed.substring(sp + 1).trim() else "⚡" to trimmed
-    }
-
-    private fun rebuildMacroGrid() {
-        macroGrid.removeAllViews()
-        val th = themes[currentTheme] ?: themes["midnight"]!!
-        val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val count = macros.size.coerceAtLeast(1)
-        val cols = if (isLandscape) 3 else 2
-        val rows = ceil(count.toDouble() / cols).toInt().coerceAtLeast(1)
-        macroGrid.columnCount = cols; macroGrid.rowCount = rows
-
-        val inflater = LayoutInflater.from(this)
-        macros.forEachIndexed { idx, m ->
-            val tile = inflater.inflate(R.layout.item_macro_tile, macroGrid, false)
-            val accent = macroAccentFor(idx, m.label)
-            val (icon, title) = splitIconAndTitle(m.label)
-            val softBg = Color.argb(38, Color.red(accent), Color.green(accent), Color.blue(accent))
-            val subtleBorder = Color.argb(105, Color.red(accent), Color.green(accent), Color.blue(accent))
-            val normalBg = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(
-                    Color.argb(255, ((Color.red(th.card) * 4 + Color.red(accent)) / 5), ((Color.green(th.card) * 4 + Color.green(accent)) / 5), ((Color.blue(th.card) * 4 + Color.blue(accent)) / 5)),
-                    th.card
-                )
-            ).apply { cornerRadius = 38f; setStroke(2, subtleBorder) }
-            val flashBg = GradientDrawable().apply { setColor(Color.argb(95, Color.red(accent), Color.green(accent), Color.blue(accent))); cornerRadius = 38f; setStroke(3, accent) }
-
-            tile.background = normalBg
-            tile.findViewById<TextView>(R.id.tvMacroIcon).apply { text = icon; background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(softBg); setStroke(2, subtleBorder) } }
-            tile.findViewById<TextView>(R.id.tvMacroTitle).text = title
-            tile.findViewById<TextView>(R.id.tvMacroHotkey).apply {
-                text = m.hotkey; setTextColor(accent)
-                background = GradientDrawable().apply { setColor(Color.parseColor("#22000000")); cornerRadius = 18f; setStroke(1, Color.argb(70, Color.red(accent), Color.green(accent), Color.blue(accent))) }
-            }
-            tile.setOnClickListener { v ->
-                v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                v.background = flashBg
-                v.animate().scaleX(0.92f).scaleY(0.92f).setDuration(80).withEndAction {
-                    v.animate().scaleX(1f).scaleY(1f).setDuration(120).withEndAction { v.background = normalBg }.start()
-                }.start()
-                sendPost(macroUrl, JSONObject().put("hotkey", m.hotkey))
-            }
-            tile.layoutParams = GridLayout.LayoutParams(GridLayout.spec(idx / cols, 1f), GridLayout.spec(idx % cols, 1f)).apply { width = 0; height = 0; setMargins(10, 10, 10, 10) }
-            macroGrid.addView(tile)
-        }
-    }
-
-    private fun updateObsBar(d: JSONObject) {
-        val connected = d.optBoolean("obsConnected", false)
-        obsBar.visibility = if (connected) View.VISIBLE else View.GONE
-        if (!connected) return
-        val streaming = d.optBoolean("obsStreaming", false)
-        val recording = d.optBoolean("obsRecording", false)
-        val tc = if (d.isNull("obsStreamTime")) "" else d.optString("obsStreamTime", "")
-        val curScene = if (d.isNull("obsCurrentScene")) "" else d.optString("obsCurrentScene", "")
-        btnObsStream.text = if (streaming) "🔴 LIVE $tc" else "○ OBS Стрим"
-        btnObsStream.setTextColor(if (streaming) Color.parseColor("#FF7B72") else Color.parseColor("#E6EDF3"))
-        btnObsRecord.text = if (recording) "🔴 Идёт запись" else "⏺ Запись"
-        btnObsRecord.setTextColor(if (recording) Color.parseColor("#FF7B72") else Color.parseColor("#E6EDF3"))
-
-        val scenesArr = d.optJSONArray("obsScenes") ?: return
-        val scenes = mutableListOf<String>()
-        for (i in 0 until scenesArr.length()) scenes.add(scenesArr.optString(i))
-        val key = "$curScene|${scenes.joinToString(",")}"
-        if (key == lastObsScenesKey) return
-        lastObsScenesKey = key
-
-        obsScenesRow.removeAllViews()
-        scenes.forEach { name ->
-            val active = name == curScene
-            val pill = TextView(this).apply {
-                text = name; setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                setTextColor(if (active) Color.parseColor("#090C10") else Color.parseColor("#C9D1D9"))
-                setPadding(26, 12, 26, 12)
-                background = GradientDrawable().apply { cornerRadius = 32f; setColor(if (active) Color.parseColor("#38BDF8") else Color.parseColor("#1B222C")); setStroke(1, Color.parseColor("#30363D")) }
-                setOnClickListener { v -> v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); sendPost(obsUrl, JSONObject().put("action", "switch_scene").put("sceneName", name)) }
-            }
-            pill.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = 12 }
-            obsScenesRow.addView(pill)
-        }
-    }
-
-    override fun onResume() { super.onResume(); applyImmersiveMode() }
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        rebuildBentoGrid(); rebuildMacroGrid(); applyMediaOrientationLayout()
-        lastPayload?.let { updateUi(it) }
-    }
-    override fun onDestroy() {
-        isDestroyedFlag = true
-        mainHandler.removeCallbacks(clockAndShiftRunnable)
-        webSocket?.close(1000, "Destroyed")
-        client.dispatcher.executorService.shutdown()
-        super.onDestroy()
-    }
-
-    @Suppress("DEPRECATION")
-    private fun applyImmersiveMode() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            WindowCompat.setDecorFitsSystemWindows(window, false)
-            WindowInsetsControllerCompat(window, window.decorView).let { ctrl ->
-                ctrl.hide(WindowInsetsCompat.Type.systemBars())
-                ctrl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            }
-        } else {
-            window.decorView.systemUiVisibility = (
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN
-                    or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                    or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                )
-        }
-    }
-
-    private fun cycleOrientation() {
-        orientationMode = (orientationMode + 1) % 3
-        requestedOrientation = when (orientationMode) {
-            1 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            2 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-            else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR
-        }
-    }
-
-    private fun toggleDim() {
-        isDimmed = !isDimmed
-        val lp = window.attributes
-        lp.screenBrightness = if (isDimmed) 0.08f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-        window.attributes = lp
-    }
-
     private fun connectWebSocket() {
         if (isDestroyedFlag) return
-        val request = Request.Builder().url(wsUrl).build()
-        webSocket = client.newWebSocket(request, object : WebSocketListener() {
+        webSocket = client.newWebSocket(Request.Builder().url(wsUrl).build(), object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 mainHandler.post { tvStatus.text = "● USB"; tvStatus.setTextColor(Color.parseColor("#3FB950")) }
             }
@@ -990,131 +690,66 @@ class MainActivity : AppCompatActivity() {
         alertPulseToggle = !alertPulseToggle
         btnUpdateApp.visibility = if (d.optBoolean("pcApkAvailable", false)) View.VISIBLE else View.GONE
         btnPreset.text = when (d.optString("activePreset", "tiktok")) {
-            "gauges" -> "🌀 Кольца"
-            "gamer" -> "🎮 Игра"
-            "streamer" -> "📺 Стрим"
-            "oc" -> "🔥 Разгон"
-            else -> "✨ Главный"
+            "gauges" -> "🌀 Кольца"; "gamer" -> "🎮 Игра"; "streamer" -> "📺 Стрим"; "oc" -> "🔥 Разгон"; else -> "✨ Главный"
         }
 
         val wpVer = d.optInt("wallpaperVersion", 0)
-        if (wpVer != lastWallpaperVersion) {
-            lastWallpaperVersion = wpVer
-            if (wpVer > 0) fetchCustomWallpaper() else clearCustomWallpaper()
-        }
+        if (wpVer != lastWallpaperVersion) { lastWallpaperVersion = wpVer; if (wpVer > 0) fetchCustomWallpaper() else clearCustomWallpaper() }
 
-        // Sync Bento Layout from PC Studio
         val rCols = d.optInt("layoutCols", layoutCols).coerceIn(2, 6)
         val rRows = d.optInt("layoutRows", layoutRows).coerceIn(2, 5)
         val rBlocksArr = d.optJSONArray("layoutBlocks")
         if (rBlocksArr != null && rBlocksArr.length() > 0) {
-            val sig = "$rCols:$rRows:${rBlocksArr}"
+            val sig = "$rCols:$rRows:$rBlocksArr"
             if (sig != lastLayoutSignature) {
-                lastLayoutSignature = sig
-                layoutCols = rCols; layoutRows = rRows
+                lastLayoutSignature = sig; layoutCols = rCols; layoutRows = rRows
                 val list = mutableListOf<BentoBlock>()
                 for (i in 0 until rBlocksArr.length()) {
                     val o = rBlocksArr.optJSONObject(i) ?: continue
-                    list.add(BentoBlock(
-                        id = o.optString("id", "b$i"),
-                        type = o.optString("type", "cpu"),
-                        x = o.optInt("x", 0), y = o.optInt("y", 0),
-                        w = o.optInt("w", 1), h = o.optInt("h", 1),
-                        colorHex = o.optString("color", "#38BDF8"), style = o.optString("style", "spark")
-                    ))
+                    list.add(BentoBlock(o.optString("id", "b$i"), o.optString("type", "cpu"), o.optInt("x", 0), o.optInt("y", 0), o.optInt("w", 1), o.optInt("h", 1), o.optString("color", "#38BDF8"), o.optString("style", "spark")))
                 }
                 if (list.isNotEmpty()) { layoutBlocks = list; rebuildBentoGrid() }
             }
         }
 
-        val remoteTheme = d.optString("theme", currentTheme)
-        val remoteScale = d.optDouble("fontScale", currentFontScale.toDouble()).toFloat().coerceIn(0.75f, 1.45f)
-        if (remoteTheme != currentTheme || abs(remoteScale - currentFontScale) > 0.01f) {
-            currentTheme = if (remoteTheme in themes) remoteTheme else "midnight"
-            currentFontScale = remoteScale
-            applyTheme()
+        val rTheme = d.optString("theme", currentTheme)
+        val rScale = d.optDouble("fontScale", currentFontScale.toDouble()).toFloat().coerceIn(0.75f, 1.45f)
+        if (rTheme != currentTheme || abs(rScale - currentFontScale) > 0.01f) {
+            currentTheme = if (rTheme in themes) rTheme else "midnight"; currentFontScale = rScale; applyTheme()
         }
-
-        val remoteMacros = d.optJSONArray("macros")
-        if (remoteMacros != null && remoteMacros.length() > 0) {
-            val parsed = mutableListOf<MacroItem>()
-            for (i in 0 until remoteMacros.length()) {
-                val o = remoteMacros.optJSONObject(i) ?: continue
-                parsed.add(MacroItem(o.optString("label", "Кнопка"), o.optString("hotkey", "")))
-            }
-            if (parsed.isNotEmpty() && parsed != macros) { macros = parsed; rebuildMacroGrid() }
-        }
-
-        updateObsBar(d)
 
         val game = d.optString("activeGame", "")
-        val hasGame = game.isNotEmpty() && game != "null" && !d.isNull("fps")
         val pt = if (d.isNull("gamePlaytime")) "" else d.optString("gamePlaytime", "")
-        tvGameName.text = if (game.isNotEmpty() && game != "null") (if (pt.isNotEmpty()) "$game · $pt" else "Игра: $game") else ""
-        updateAudioMixer(d)
+        tvGameName.text = if (game.isNotEmpty() && game != "null") (if (pt.isNotEmpty()) "$game · $pt" else game) else ""
 
-        if (hasGame) {
-            lastGameSeenMs = System.currentTimeMillis(); manualStandbyOverride = false
-            if (isStandbyOpen) setStandbyVisible(false)
-        } else if (d.optString("standbyMode", "off") == "auto" && !manualStandbyOverride && !isMediaOpen && !isMacroOpen) {
-            if (System.currentTimeMillis() - lastGameSeenMs > 30_000L && !isStandbyOpen) setStandbyVisible(true)
-        }
-
-        // Media state
+        // Media & Art
         val mTitle = if (d.isNull("mediaTitle")) "" else d.optString("mediaTitle", "")
         val mArtist = if (d.isNull("mediaArtist")) "" else d.optString("mediaArtist", "")
         val mPlaying = d.optBoolean("mediaPlaying", false)
         val artVer = d.optInt("mediaArtVersion", 0)
-        val posSec = optNullableDouble(d, "mediaPosSec")
-        val durSec = optNullableDouble(d, "mediaDurSec")
-        val progressVal = if (posSec != null && durSec != null && durSec > 0) ((posSec / durSec) * 1000.0).roundToInt().coerceIn(0, 1000) else 0
+        val posSec = optD(d, "mediaPosSec"); val durSec = optD(d, "mediaDurSec")
+        val progVal = if (posSec != null && durSec != null && durSec > 0) ((posSec / durSec) * 1000.0).roundToInt().coerceIn(0, 1000) else 0
+        if (artVer != lastArtVersion) { lastArtVersion = artVer; if (mTitle.isNotEmpty()) fetchAlbumArt() }
 
-        if (artVer != lastArtVersion) {
-            lastArtVersion = artVer
-            if (mTitle.isNotEmpty()) fetchAlbumArt() else clearAlbumArt()
-        }
-        if (lastMediaPlaying != mPlaying) {
-            lastMediaPlaying = mPlaying
-            audioVisualizer.setPlaying(mPlaying && mTitle.isNotEmpty())
-            val scale = if (mPlaying) 1.0f else 0.90f
-            ivMediaArt.animate().scaleX(scale).scaleY(scale).setDuration(240).start()
-        }
+        page5Title.text = if (mTitle.isNotEmpty()) mTitle else "Ничего не играет"
+        page5Artist.text = if (mArtist.isNotEmpty()) mArtist else "Включи музыку на ПК"
+        page5Progress.progress = progVal
+        page5PlayBtn.setImageResource(if (mPlaying) R.drawable.ic_pause else R.drawable.ic_play)
 
-        if (mTitle.isNotEmpty()) {
-            val icon = if (mPlaying) "▶" else "⏸"
-            val shortTrack = "$icon $mTitle" + if (mArtist.isNotEmpty()) " — $mArtist" else ""
-            tvMiniMedia.text = "⌃ $shortTrack"; tvClockMedia.text = shortTrack
-            tvMediaStatus.text = if (mPlaying) "NOW PLAYING" else "PAUSED"
-            tvMediaTitle.text = mTitle; tvMediaArtist.text = mArtist
-            btnPlayPause.setImageResource(if (mPlaying) R.drawable.ic_pause else R.drawable.ic_play)
-            tvMediaPos.text = formatTime(posSec); tvMediaDur.text = formatTime(durSec)
-            mediaProgress.progress = progressVal
-        } else {
-            tvMiniMedia.text = "⌃ Свайп вверх — плеер · ⇠ Свайп влево — кнопки"
-            tvClockMedia.text = "Нажми в любом месте — вернуться к датчикам"
-            tvMediaStatus.text = "WINDOWS MEDIA"; tvMediaTitle.text = "Ничего не играет"; tvMediaArtist.text = ""
-            btnPlayPause.setImageResource(R.drawable.ic_play)
-            tvMediaPos.text = "0:00"; tvMediaDur.text = "0:00"; mediaProgress.progress = 0
-            audioVisualizer.setPlaying(false); clearAlbumArt()
-        }
-
-        // Populate every active Bento Block
+        // Update Page 1 Bento Blocks
         val th = themes[currentTheme] ?: themes["midnight"]!!
         val pcName = d.optString("pcName", "PC")
         val wObj = d.optJSONObject("weather")
-
         layoutBlocks.forEach { b ->
             val v = blockViews[b.id] ?: return@forEach
             val accent = parseColorSafe(b.colorHex, th.accent)
-
             when (b.type) {
                 "clock_weather" -> {
                     v.findViewById<TextView>(R.id.tvBlockPcStatus)?.text = "● $pcName · USB${getBatteryText()}"
                     if (wObj != null && !wObj.isNull("tempC")) {
                         v.findViewById<TextView>(R.id.tvWeatherIcon)?.text = wObj.optString("icon", "⛅")
                         v.findViewById<TextView>(R.id.tvWeatherTemp)?.text = "${wObj.optDouble("tempC").roundToInt()}°"
-                        val desc = wObj.optString("desc", "")
-                        val city = wObj.optString("city", "")
+                        val desc = wObj.optString("desc", ""); val city = wObj.optString("city", "")
                         v.findViewById<TextView>(R.id.tvWeatherDesc)?.text = if (city.isNotEmpty()) "$desc · $city" else desc
                         val mx = if (wObj.isNull("maxC")) "?" else "${wObj.optDouble("maxC").roundToInt()}°"
                         val mn = if (wObj.isNull("minC")) "?" else "${wObj.optDouble("minC").roundToInt()}°"
@@ -1122,32 +757,145 @@ class MainActivity : AppCompatActivity() {
                         v.findViewById<TextView>(R.id.tvWeatherSub)?.text = "↑$mx ↓$mn · Ощущается как $fl"
                     }
                 }
-                "oc_controls" -> {
-                    val prof = d.optString("ocProfile", "stock")
-                    val status = d.optString("ocStatus", "Сток (0 / 0 МГц)")
-                    v.findViewById<TextView>(R.id.tvOcStatus)?.text = status
-                    fun styleBtn(id: Int, active: Boolean, colHex: String) {
-                        val tv = v.findViewById<TextView>(id) ?: return
-                        val col = Color.parseColor(colHex)
-                        tv.background = GradientDrawable().apply {
-                            cornerRadius = 22f
-                            setColor(if (active) Color.argb(90, Color.red(col), Color.green(col), Color.blue(col)) else Color.parseColor("#18202C"))
-                            setStroke(if (active) 3 else 1, if (active) col else Color.parseColor("#30363D"))
-                        }
-                    }
-                    styleBtn(R.id.btnOcStock, prof == "stock", "#94A3B8")
-                    styleBtn(R.id.btnOcMild, prof == "mild", "#38BDF8")
-                    styleBtn(R.id.btnOcStandard, prof == "standard", "#F59E0B")
-                    styleBtn(R.id.btnOcExtreme, prof == "extreme", "#F85149")
-                }
                 "media_player" -> {
                     v.findViewById<TextView>(R.id.tvBlkMediaTitle)?.text = if (mTitle.isNotEmpty()) mTitle else "Ничего не играет"
                     v.findViewById<TextView>(R.id.tvBlkMediaArtist)?.text = if (mArtist.isNotEmpty()) mArtist else "Нажмите ▶ для продолжения"
                     v.findViewById<ImageView>(R.id.btnBlkPlay)?.setImageResource(if (mPlaying) R.drawable.ic_pause else R.drawable.ic_play)
-                    v.findViewById<ProgressBar>(R.id.pbBlkMedia)?.progress = progressVal
+                    v.findViewById<ProgressBar>(R.id.pbBlkMedia)?.progress = progVal
                 }
+                "oc_controls" -> updateOcBlock(v, d)
                 else -> bindMetricBlock(v, b, d, accent)
             }
+        }
+
+        // Update Page 2 Large Graphs
+        optD(d, "cpuLoad")?.let { v -> detailVals["cpu"]?.text = "${v.roundToInt()}%"; detailSparks["cpu"]?.addPoint((v/100).toFloat(), Color.parseColor("#22D3EE")); detailSubs["cpu"]?.text = "${optD(d,"cpuTemp")?.roundToInt() ?: "--"}°C · ${d.optString("cpuName","")}" }
+        optD(d, "gpuLoad")?.let { v -> detailVals["gpu"]?.text = "${v.roundToInt()}%"; detailSparks["gpu"]?.addPoint((v/100).toFloat(), Color.parseColor("#84CC16")); detailSubs["gpu"]?.text = "${optD(d,"gpuTemp")?.roundToInt() ?: "--"}°C · ${optD(d,"gpuClock")?.roundToInt() ?: "--"} МГц" }
+        optD(d, "ramLoad")?.let { v -> detailVals["ram"]?.text = "${String.format("%.1f", optD(d,"ramUsedGb") ?: 0.0)} ГБ"; detailSparks["ram"]?.addPoint((v/100).toFloat(), Color.parseColor("#A78BFA")); detailSubs["ram"]?.text = "${v.roundToInt()}% из ${optD(d,"ramTotalGb")?.roundToInt() ?: 16} ГБ" }
+        val fpsV = if (d.isNull("fps")) null else d.optInt("fps")
+        val upV = optD(d, "netUpMbps")
+        if (fpsV != null) { detailVals["net"]?.text = "$fpsV FPS"; detailSparks["net"]?.addPoint(fpsV/165f, Color.parseColor("#FB923C")); detailSubs["net"]?.text = "↑${String.format("%.1f", upV ?: 0.0)} Мбит · Ping ${if (d.isNull("pingMs")) "--" else d.optInt("pingMs")} мс" }
+        else if (upV != null) { detailVals["net"]?.text = "↑${String.format("%.1f", upV)} Мбит"; detailSparks["net"]?.addPoint((upV/50).toFloat(), Color.parseColor("#FB923C")); detailSubs["net"]?.text = "↓${String.format("%.1f", optD(d,"netDownMbps") ?: 0.0)} Мбит · Ping ${if (d.isNull("pingMs")) "--" else d.optInt("pingMs")} мс" }
+
+        // Update Page 3 Processes, Page 4 OBS, Page 5 5-Day Forecast, Page 6 OC + Mixer
+        updateProcessesPage(d)
+        updateObsRow(d)
+        updateForecastRow(wObj)
+        updateOcBlock(page6OcView, d)
+        updateAudioMixer(d)
+    }
+
+    private fun updateOcBlock(v: View, d: JSONObject) {
+        val prof = d.optString("ocProfile", "stock")
+        v.findViewById<TextView>(R.id.tvOcStatus)?.text = d.optString("ocStatus", "Сток (0 / 0 МГц)")
+        fun style(id: Int, on: Boolean, hex: String) {
+            val tv = v.findViewById<TextView>(id) ?: return
+            val c = Color.parseColor(hex)
+            tv.background = GradientDrawable().apply { cornerRadius = 22f; setColor(if (on) Color.argb(95, Color.red(c), Color.green(c), Color.blue(c)) else Color.parseColor("#18202C")); setStroke(if (on) 3 else 1, if (on) c else Color.parseColor("#30363D")) }
+        }
+        style(R.id.btnOcStock, prof == "stock", "#94A3B8"); style(R.id.btnOcMild, prof == "mild", "#38BDF8")
+        style(R.id.btnOcStandard, prof == "standard", "#F59E0B"); style(R.id.btnOcExtreme, prof == "extreme", "#F85149")
+    }
+
+    private fun updateProcessesPage(d: JSONObject) {
+        val arr = d.optJSONArray("topProcesses") ?: return
+        val sig = arr.toString()
+        if (sig == lastProcSig) return
+        lastProcSig = sig
+        val used = optD(d, "ramUsedGb"); val total = optD(d, "ramTotalGb")
+        page3ProcHeader.text = "ПРОЦЕССЫ · ОЗУ ${String.format("%.1f", used ?: 0.0)} / ${total?.roundToInt() ?: 16} ГБ · нажми для завершения"
+        page3ProcGrid.removeAllViews()
+        val colors = listOf("#F43F5E", "#FB923C", "#F59E0B", "#84CC16", "#22D3EE", "#38BDF8", "#A78BFA")
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val name = o.optString("name", "")
+            val mb = o.optInt("ramMb", 0)
+            val col = Color.parseColor(colors[i % colors.size])
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                background = makeGlassBlockBg(col); setPadding(20, 14, 20, 14)
+                layoutParams = GridLayout.LayoutParams(GridLayout.spec(i / 2), GridLayout.spec(i % 2, 1f)).apply { width = 0; setMargins(8, 6, 8, 6) }
+                setOnClickListener {
+                    AlertDialog.Builder(this@MainActivity).setTitle("Завершить $name?").setMessage("Процесс занимает $mb МБ ОЗУ.")
+                        .setPositiveButton("Завершить") { _, _ -> sendPost(killProcUrl, JSONObject().put("name", name)) }
+                        .setNegativeButton("Отмена", null).show()
+                }
+            }
+            val tvN = TextView(this).apply { text = name; setTextColor(Color.WHITE); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); paint.isFakeBoldText = true; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f); maxLines = 1 }
+            val tvM = TextView(this).apply { text = if (mb >= 1024) "${String.format("%.1f", mb / 1024.0)} ГБ" else "$mb МБ"; setTextColor(col); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); paint.isFakeBoldText = true }
+            row.addView(tvN); row.addView(tvM)
+            page3ProcGrid.addView(row)
+        }
+    }
+
+    private fun updateObsRow(d: JSONObject) {
+        val conn = d.optBoolean("obsConnected", false)
+        page4ObsRow.visibility = if (conn) View.VISIBLE else View.GONE
+        if (!conn) return
+        val live = d.optBoolean("obsStreaming", false); val rec = d.optBoolean("obsRecording", false)
+        val cur = d.optString("obsCurrentScene", ""); val arr = d.optJSONArray("obsScenes")
+        val sig = "$live|$rec|$cur|$arr"
+        if (sig == lastObsSig) return
+        lastObsSig = sig
+        page4ObsRow.removeAllViews()
+        fun pill(txt: String, active: Boolean, act: String, scene: String? = null) = TextView(this).apply {
+            text = txt; setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f); setPadding(20, 10, 20, 10)
+            setTextColor(if (active) Color.parseColor("#090C10") else Color.WHITE)
+            background = GradientDrawable().apply { cornerRadius = 24f; setColor(if (active) Color.parseColor("#F85149") else Color.parseColor("#1E293B")) }
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = 10 }
+            setOnClickListener { sendPost(obsUrl, JSONObject().put("action", act).apply { if (scene != null) put("sceneName", scene) }) }
+        }
+        page4ObsRow.addView(pill(if (live) "🔴 LIVE" else "○ Стрим", live, "toggle_stream"))
+        page4ObsRow.addView(pill(if (rec) "🔴 Запись" else "⏺ Запись", rec, "toggle_record"))
+        if (arr != null) for (i in 0 until arr.length()) {
+            val s = arr.optString(i)
+            page4ObsRow.addView(pill(s, s == cur, "switch_scene", s))
+        }
+    }
+
+    private fun updateForecastRow(wObj: JSONObject?) {
+        val arr = wObj?.optJSONArray("forecast") ?: return
+        if (page5ForecastRow.childCount == arr.length()) return
+        page5ForecastRow.removeAllViews()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val col = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            col.addView(TextView(this).apply { text = o.optString("day", ""); setTextColor(Color.parseColor("#94A3B8")); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f); gravity = Gravity.CENTER })
+            col.addView(TextView(this).apply { text = o.optString("icon", "⛅"); setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f); gravity = Gravity.CENTER; setPadding(0, 6, 0, 6) })
+            col.addView(TextView(this).apply { text = "${o.optInt("maxC")}°"; setTextColor(Color.WHITE); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); paint.isFakeBoldText = true; gravity = Gravity.CENTER })
+            col.addView(TextView(this).apply { text = "${o.optInt("minC")}°"; setTextColor(Color.parseColor("#64748B")); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f); gravity = Gravity.CENTER })
+            page5ForecastRow.addView(col)
+        }
+    }
+
+    private fun updateAudioMixer(d: JSONObject) {
+        val arr = d.optJSONArray("audioSessions") ?: return
+        val sig = arr.toString()
+        if (sig == lastAudioSig) return
+        lastAudioSig = sig
+        page6MixerList.removeAllViews()
+        val th = themes[currentTheme] ?: themes["midnight"]!!
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val pid = o.optInt("pid"); val name = o.optString("name", "App"); val vol = o.optInt("volume", 100); val muted = o.optBoolean("muted", false)
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(6, 10, 6, 10) }
+            val tvN = TextView(this).apply { text = name; setTextColor(Color.WHITE); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); layoutParams = LinearLayout.LayoutParams(170, LinearLayout.LayoutParams.WRAP_CONTENT); maxLines = 1 }
+            val tvP = TextView(this).apply { text = if (muted) "MUTE" else "$vol%"; setTextColor(if (muted) Color.parseColor("#F85149") else th.accent); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); layoutParams = LinearLayout.LayoutParams(82, LinearLayout.LayoutParams.WRAP_CONTENT) }
+            val sb = SeekBar(this).apply {
+                max = 100; progress = vol; progressTintList = ColorStateList.valueOf(th.accent); thumbTintList = ColorStateList.valueOf(th.accent)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(s: SeekBar?, p: Int, u: Boolean) { if (u) tvP.text = "$p%" }
+                    override fun onStartTrackingTouch(s: SeekBar?) {}
+                    override fun onStopTrackingTouch(s: SeekBar?) { sendPost(audioUrl, JSONObject().put("pid", pid).put("volume", s?.progress ?: 100).put("muted", false)) }
+                })
+            }
+            val btnM = TextView(this).apply { text = if (muted) "🔇" else "🔊"; setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f); setPadding(10, 4, 4, 4); setOnClickListener { sendPost(audioUrl, JSONObject().put("pid", pid).put("muted", !muted)) } }
+            row.addView(tvN); row.addView(sb); row.addView(tvP); row.addView(btnM)
+            page6MixerList.addView(row)
         }
     }
 
@@ -1165,145 +913,77 @@ class MainActivity : AppCompatActivity() {
 
         when (b.type) {
             "cpu" -> {
-                val load = optNullableDouble(d, "cpuLoad"); val temp = optNullableDouble(d, "cpuTemp")
-                if (tapMode % 2 == 1 && temp != null) {
-                    lbl = "CPU TEMP"; valStr = temp.roundToInt().toString(); unit = "°C"; norm = (temp / 100.0).toFloat()
-                    sub = if (load != null) "Загрузка ${load.roundToInt()}%" else ""
-                } else {
-                    lbl = "CPU"
-                    if (load != null) { valStr = load.roundToInt().toString(); unit = "%"; norm = (load / 100.0).toFloat() }
-                    sub = (if (temp != null) "${temp.roundToInt()}°C · " else "") + d.optString("cpuName", "")
-                }
-                critical = (temp != null && temp >= 86.0)
+                val l = optD(d, "cpuLoad"); val t = optD(d, "cpuTemp")
+                if (tapMode % 2 == 1 && t != null) { lbl = "CPU TEMP"; valStr = t.roundToInt().toString(); unit = "°C"; norm = (t/100).toFloat(); sub = "Загрузка ${l?.roundToInt() ?: 0}%" }
+                else { lbl = "CPU"; if (l != null) { valStr = l.roundToInt().toString(); unit = "%"; norm = (l/100).toFloat() }; sub = (if (t != null) "${t.roundToInt()}°C · " else "") + d.optString("cpuName","") }
+                critical = t != null && t >= 86.0
             }
             "gpu" -> {
-                val load = optNullableDouble(d, "gpuLoad"); val temp = optNullableDouble(d, "gpuTemp")
-                val vu = optNullableDouble(d, "gpuVramUsedGb"); val vt = optNullableDouble(d, "gpuVramTotalGb")
-                lbl = "GPU"
-                if (load != null) { valStr = load.roundToInt().toString(); unit = "%"; norm = (load / 100.0).toFloat() }
-                val tStr = if (temp != null) "${temp.roundToInt()}°C" else ""
-                val vStr = if (vu != null && vt != null) "${String.format("%.1f", vu)}/${String.format("%.0f", vt)} ГБ" else ""
-                sub = listOf(tStr, vStr).filter { it.isNotEmpty() }.joinToString(" · ")
-                critical = (temp != null && temp >= 84.0) || (vu != null && vt != null && vt > 0 && vu / vt >= 0.95)
+                val l = optD(d, "gpuLoad"); val t = optD(d, "gpuTemp"); val vu = optD(d, "gpuVramUsedGb"); val vt = optD(d, "gpuVramTotalGb")
+                lbl = "GPU"; if (l != null) { valStr = l.roundToInt().toString(); unit = "%"; norm = (l/100).toFloat() }
+                sub = listOfNotNull(t?.let { "${it.roundToInt()}°C" }, if (vu != null && vt != null) "${String.format("%.1f", vu)}/${vt.roundToInt()} ГБ" else null).joinToString(" · ")
+                critical = (t != null && t >= 84.0) || (vu != null && vt != null && vt > 0 && vu / vt >= 0.95)
             }
             "ram" -> {
-                val pct = optNullableDouble(d, "ramLoad"); val used = optNullableDouble(d, "ramUsedGb"); val total = optNullableDouble(d, "ramTotalGb")
-                if (tapMode % 2 == 1 && pct != null) {
-                    lbl = "RAM"; valStr = pct.roundToInt().toString(); unit = "%"
-                    if (used != null && total != null) sub = "${String.format("%.1f", used)} / ${String.format("%.0f", total)} ГБ"
-                } else {
-                    lbl = if (pct != null) "RAM (${pct.roundToInt()}%)" else "RAM"
-                    if (used != null) { valStr = String.format("%.1f", used); unit = "ГБ" }
-                    if (used != null && total != null) sub = "${String.format("%.1f", used)} / ${String.format("%.0f", total)} ГБ"
-                }
-                if (pct != null) norm = (pct / 100.0).toFloat()
-                critical = (pct != null && pct >= 94.0)
+                val p = optD(d, "ramLoad"); val u = optD(d, "ramUsedGb"); val tot = optD(d, "ramTotalGb")
+                lbl = if (p != null) "RAM (${p.roundToInt()}%)" else "RAM"
+                if (tapMode % 2 == 1 && p != null) { valStr = p.roundToInt().toString(); unit = "%" } else if (u != null) { valStr = String.format("%.1f", u); unit = "ГБ" }
+                if (p != null) norm = (p/100).toFloat(); if (u != null && tot != null) sub = "${String.format("%.1f", u)} / ${tot.roundToInt()} ГБ"; critical = p != null && p >= 94.0
             }
             "fps" -> {
-                val fps = if (d.isNull("fps")) null else d.optInt("fps")
-                val low1 = if (d.isNull("fps1Low")) null else d.optInt("fps1Low")
-                lbl = "FPS"
-                if (fps != null) { valStr = fps.toString(); unit = "FPS"; norm = fps / 165f; sub = if (low1 != null) "1% low: $low1" else d.optString("activeGame", "") }
-                else { sub = if (d.optBoolean("presentMonActive", false)) "Нет игры" else "PresentMon выкл" }
+                val f = if (d.isNull("fps")) null else d.optInt("fps"); val low = if (d.isNull("fps1Low")) null else d.optInt("fps1Low")
+                lbl = "FPS"; if (f != null) { valStr = f.toString(); unit = "FPS"; norm = f/165f; sub = if (low != null) "1% low: $low" else d.optString("activeGame","") } else sub = "Нет игры"
             }
             "network" -> {
-                val up = optNullableDouble(d, "netUpMbps"); val down = optNullableDouble(d, "netDownMbps")
-                lbl = "NETWORK"
-                if (tapMode % 2 == 1 && up != null) {
-                    val upKb = up * 125.0; val dnKb = (down ?: 0.0) * 125.0
-                    valStr = "↑${upKb.roundToInt()}"; unit = "КБ/с"; norm = (up / 50.0).toFloat()
-                    sub = "↓ ${dnKb.roundToInt()} КБ/с"
-                } else {
-                    if (up != null) { valStr = "↑${String.format("%.1f", up)}"; unit = "Мбит"; norm = (up / 50.0).toFloat() }
-                    if (down != null) sub = "↓ ${String.format("%.1f", down)} Мбит/с"
-                }
+                val up = optD(d, "netUpMbps"); val dn = optD(d, "netDownMbps"); lbl = "NETWORK"
+                if (up != null) { valStr = if (tapMode % 2 == 1) "↑${(up*125).roundToInt()}" else "↑${String.format("%.1f", up)}"; unit = if (tapMode % 2 == 1) "КБ/с" else "Мбит"; norm = (up/50).toFloat() }
+                if (dn != null) sub = if (tapMode % 2 == 1) "↓${(dn*125).roundToInt()} КБ/с" else "↓${String.format("%.1f", dn)} Мбит/с"
             }
-            "gpu_fan" -> {
-                val pct = optNullableDouble(d, "gpuFanPct"); val rpm = optNullableDouble(d, "gpuFanRpm")
-                lbl = "GPU FAN"
-                if (pct != null) { valStr = pct.roundToInt().toString(); unit = "%"; norm = (pct / 100.0).toFloat() }
-                if (rpm != null) sub = "${rpm.roundToInt()} RPM"
-            }
-            "gpu_hotspot" -> {
-                val hs = optNullableDouble(d, "gpuHotspot"); lbl = "HOTSPOT"
-                if (hs != null) { valStr = hs.roundToInt().toString(); unit = "°C"; norm = (hs / 105.0).toFloat(); critical = hs >= 95.0 }
-                sub = "GPU Max Point"
-            }
-            "ssd_temp" -> {
-                val st = optNullableDouble(d, "ssdTemp"); lbl = "SSD TEMP"
-                if (st != null) { valStr = st.roundToInt().toString(); unit = "°C"; norm = (st / 80.0).toFloat(); critical = st >= 70.0 }
-                sub = "NVMe / SATA"
-            }
-            "ping" -> {
-                val pm = if (d.isNull("pingMs")) null else d.optInt("pingMs")
-                val jm = if (d.isNull("jitterMs")) null else d.optInt("jitterMs")
-                lbl = "PING"
-                if (pm != null) { valStr = pm.toString(); unit = "мс"; norm = (pm / 150f); critical = pm >= 120 }
-                sub = if (jm != null) "Jitter ±$jm мс" else "1.1.1.1"
-            }
-            "top_procs" -> {
-                lbl = "ТОП ОЗУ"
-                val arr = d.optJSONArray("topProcesses")
-                if (arr != null && arr.length() > 0) {
-                    val p0 = arr.optJSONObject(0)
-                    valStr = p0?.optString("name", "--") ?: "--"
-                    unit = ""
-                    val lines = mutableListOf<String>()
-                    for (i in 0 until arr.length()) {
-                        val o = arr.optJSONObject(i) ?: continue
-                        lines.add("${o.optString("name")}: ${String.format("%.1f", o.optDouble("ramGb"))}ГБ")
-                    }
-                    sub = lines.joinToString(" · ")
-                }
-            }
-            "cpu_temp" -> {
-                val t = optNullableDouble(d, "cpuTemp"); lbl = "CPU TEMP"
-                if (t != null) { valStr = t.roundToInt().toString(); unit = "°C"; norm = (t / 100.0).toFloat(); critical = t >= 86.0 }
-                sub = "Tctl / Package"
-            }
-            "gpu_temp" -> {
-                val t = optNullableDouble(d, "gpuTemp"); lbl = "GPU TEMP"
-                if (t != null) { valStr = t.roundToInt().toString(); unit = "°C"; norm = (t / 100.0).toFloat(); critical = t >= 84.0 }
-                sub = "GPU Core"
-            }
-            "gpu_vram" -> {
-                val vu = optNullableDouble(d, "gpuVramUsedGb"); val vt = optNullableDouble(d, "gpuVramTotalGb"); lbl = "VRAM"
-                if (vu != null) { valStr = String.format("%.1f", vu); unit = "ГБ"; if (vt != null && vt > 0) { norm = (vu / vt).toFloat(); sub = "из ${String.format("%.0f", vt)} ГБ"; critical = vu / vt >= 0.95 } }
-            }
-            "cpu_power" -> {
-                val p = optNullableDouble(d, "cpuPower"); lbl = "CPU PWR"
-                if (p != null) { valStr = p.roundToInt().toString(); unit = "Вт"; norm = (p / 120.0).toFloat() }
-            }
-            "gpu_power" -> {
-                val p = optNullableDouble(d, "gpuPower"); lbl = "GPU PWR"
-                if (p != null) { valStr = p.roundToInt().toString(); unit = "Вт"; norm = (p / 200.0).toFloat() }
-            }
-            "cpu_clock" -> {
-                val c = optNullableDouble(d, "cpuClock"); lbl = "CPU CLK"
-                if (c != null) { valStr = c.roundToInt().toString(); unit = "МГц"; norm = (c / 5000.0).toFloat() }
-            }
-            "gpu_clock" -> {
-                val c = optNullableDouble(d, "gpuClock"); lbl = "GPU CLK"
-                if (c != null) { valStr = c.roundToInt().toString(); unit = "МГц"; norm = (c / 3000.0).toFloat() }
-            }
-            "obs_live" -> {
-                lbl = "OBS"
-                val live = d.optBoolean("obsStreaming", false); val rec = d.optBoolean("obsRecording", false)
-                valStr = if (live) "LIVE" else if (rec) "REC" else if (d.optBoolean("obsConnected", false)) "READY" else "OFF"
-                sub = if (!d.isNull("obsStreamTime")) d.optString("obsStreamTime", "") else d.optString("obsCurrentScene", "")
-                critical = live
-            }
+            "cpu_temp" -> { optD(d, "cpuTemp")?.let { valStr = it.roundToInt().toString(); unit = "°C"; norm = (it/100).toFloat(); critical = it >= 86.0 }; lbl = "CPU TEMP" }
+            "gpu_temp" -> { optD(d, "gpuTemp")?.let { valStr = it.roundToInt().toString(); unit = "°C"; norm = (it/100).toFloat(); critical = it >= 84.0 }; lbl = "GPU TEMP" }
+            "gpu_vram" -> { val u = optD(d, "gpuVramUsedGb"); val t = optD(d, "gpuVramTotalGb"); lbl = "VRAM"; if (u != null) { valStr = String.format("%.1f", u); unit = "ГБ"; if (t != null && t > 0) { norm = (u/t).toFloat(); sub = "из ${t.roundToInt()} ГБ" } } }
+            "gpu_fan" -> { optD(d, "gpuFanPct")?.let { valStr = it.roundToInt().toString(); unit = "%"; norm = (it/100).toFloat() }; optD(d, "gpuFanRpm")?.let { sub = "${it.roundToInt()} RPM" }; lbl = "GPU FAN" }
+            "gpu_hotspot" -> { optD(d, "gpuHotspot")?.let { valStr = it.roundToInt().toString(); unit = "°C"; norm = (it/105).toFloat(); critical = it >= 95.0 }; lbl = "HOTSPOT" }
+            "ssd_temp" -> { optD(d, "ssdTemp")?.let { valStr = it.roundToInt().toString(); unit = "°C"; norm = (it/80).toFloat(); critical = it >= 70.0 }; lbl = "SSD TEMP" }
+            "ping" -> { val pm = if (d.isNull("pingMs")) null else d.optInt("pingMs"); lbl = "PING"; if (pm != null) { valStr = pm.toString(); unit = "мс"; norm = pm/150f }; sub = if (!d.isNull("jitterMs")) "±${d.optInt("jitterMs")} мс" else "" }
+            "cpu_power" -> { optD(d, "cpuPower")?.let { valStr = it.roundToInt().toString(); unit = "Вт"; norm = (it/120).toFloat() }; lbl = "CPU PWR" }
+            "gpu_power" -> { optD(d, "gpuPower")?.let { valStr = it.roundToInt().toString(); unit = "Вт"; norm = (it/200).toFloat() }; lbl = "GPU PWR" }
+            "cpu_clock" -> { optD(d, "cpuClock")?.let { valStr = it.roundToInt().toString(); unit = "МГц"; norm = (it/5000).toFloat() }; lbl = "CPU CLK" }
+            "gpu_clock" -> { optD(d, "gpuClock")?.let { valStr = it.roundToInt().toString(); unit = "МГц"; norm = (it/3000).toFloat() }; lbl = "GPU CLK" }
+            "obs_live" -> { lbl = "OBS"; val live = d.optBoolean("obsStreaming", false); valStr = if (live) "LIVE" else if (d.optBoolean("obsConnected", false)) "READY" else "OFF"; sub = d.optString("obsStreamTime", ""); critical = live }
+            "top_procs" -> { lbl = "ТОП ОЗУ"; val a = d.optJSONArray("topProcesses"); if (a != null && a.length() > 0) { valStr = a.optJSONObject(0)?.optString("name", "--") ?: "--"; sub = "${String.format("%.1f", a.optJSONObject(0)?.optDouble("ramGb") ?: 0.0)} ГБ" } }
         }
-
-        tvLbl.text = lbl; tvLbl.setTextColor(accent)
-        tvVal.text = valStr; tvUnit.text = unit; tvSub.text = sub
+        tvLbl.text = lbl; tvLbl.setTextColor(accent); tvVal.text = valStr; tvUnit.text = unit; tvSub.text = sub
         if (norm != null) { spark.addPoint(norm, accent); gauge?.setGauge(norm, accent) }
         v.background = makeGlassBlockBg(accent, critical && alertPulseToggle)
     }
 
-    private fun optNullableDouble(d: JSONObject, key: String): Double? {
-        if (!d.has(key) || d.isNull(key)) return null
-        val v = d.optDouble(key, Double.NaN)
+    private fun optD(d: JSONObject, k: String): Double? {
+        if (!d.has(k) || d.isNull(k)) return null
+        val v = d.optDouble(k, Double.NaN)
         return if (v.isNaN()) null else v
+    }
+
+    private fun cycleOrientation() {
+        orientationMode = (orientationMode + 1) % 3
+        requestedOrientation = when (orientationMode) { 1 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE; 2 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT; else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR }
+    }
+
+    private fun toggleDim() {
+        isDimmed = !isDimmed
+        val lp = window.attributes; lp.screenBrightness = if (isDimmed) 0.08f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE; window.attributes = lp
+    }
+
+    override fun onResume() { super.onResume(); applyImmersiveMode() }
+    override fun onDestroy() { isDestroyedFlag = true; mainHandler.removeCallbacks(clockRunnable); webSocket?.close(1000, "Destroyed"); client.dispatcher.executorService.shutdown(); super.onDestroy() }
+
+    @Suppress("DEPRECATION")
+    private fun applyImmersiveMode() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            WindowInsetsControllerCompat(window, window.decorView).let { it.hide(WindowInsetsCompat.Type.systemBars()); it.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE }
+        } else {
+            window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN)
+        }
     }
 }

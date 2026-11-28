@@ -91,6 +91,48 @@ public sealed class TelemetryServer : IDisposable
 
 
 
+
+
+        if (path == "/api/process/kill" && req.HttpMethod == "POST")
+        {
+            using var reader = new StreamReader(req.InputStream, Encoding.UTF8);
+            var body = await reader.ReadToEndAsync(ct);
+            try
+            {
+                using var doc = JsonDocument.Parse(body);
+                var name = doc.RootElement.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
+                bool ok = false;
+                if (!string.IsNullOrWhiteSpace(name) && !name.Equals("PCMonitorAgent", StringComparison.OrdinalIgnoreCase))
+                {
+                    foreach (var p in System.Diagnostics.Process.GetProcessesByName(name))
+                    {
+                        try { p.Kill(); ok = true; } catch { }
+                        finally { p.Dispose(); }
+                    }
+                }
+                await WriteJsonAsync(res, ok ? "{\"ok\":true}" : "{\"ok\":false}");
+            }
+            catch { res.StatusCode = 400; await WriteJsonAsync(res, "{\"ok\":false}"); }
+            return;
+        }
+
+        if (path == "/api/processes" && req.HttpMethod == "GET")
+        {
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var p in System.Diagnostics.Process.GetProcesses())
+            {
+                try
+                {
+                    if (p.MainWindowHandle != IntPtr.Zero && !string.IsNullOrWhiteSpace(p.ProcessName))
+                        names.Add(p.ProcessName + ".exe");
+                }
+                catch { }
+                finally { p.Dispose(); }
+            }
+            await WriteJsonAsync(res, JsonSerializer.Serialize(names.OrderBy(x => x).ToList()));
+            return;
+        }
+
         if (path == "/api/audio" && req.HttpMethod == "GET")
         {
             await WriteJsonAsync(res, JsonSerializer.Serialize(AudioMixerController.GetActiveSessions()));
@@ -310,6 +352,8 @@ public sealed class TelemetryServer : IDisposable
                 fontScale = cfg.FontScale,
                 standbyMode = cfg.StandbyMode,
                 autoSwitchModes = cfg.AutoSwitchModes,
+                gameDetectMode = cfg.GameDetectMode,
+                gameWhitelist = cfg.GameWhitelist,
                 weatherCity = cfg.WeatherCity,
                 obsPort = cfg.ObsPort,
                 obsPassword = cfg.ObsPassword,
@@ -339,6 +383,10 @@ public sealed class TelemetryServer : IDisposable
                 double? fontScale = root.TryGetProperty("fontScale", out var fs) && fs.ValueKind == JsonValueKind.Number ? fs.GetDouble() : null;
                 string? standby = root.TryGetProperty("standbyMode", out var sb) ? sb.GetString() : null;
                 bool? autoSw = root.TryGetProperty("autoSwitchModes", out var asw) && (asw.ValueKind == JsonValueKind.True || asw.ValueKind == JsonValueKind.False) ? asw.GetBoolean() : null;
+                string? gdMode = root.TryGetProperty("gameDetectMode", out var gdm) ? gdm.GetString() : null;
+                List<string>? gList = null;
+                if (root.TryGetProperty("gameWhitelist", out var gl) && gl.ValueKind == JsonValueKind.Array)
+                    gList = gl.EnumerateArray().Select(e => e.GetString() ?? "").Where(s => !string.IsNullOrEmpty(s)).ToList();
                 string? city = root.TryGetProperty("weatherCity", out var wc) ? wc.GetString() : null;
                 int? obsPort = root.TryGetProperty("obsPort", out var op) && op.ValueKind == JsonValueKind.Number ? op.GetInt32() : null;
                 string? obsPass = root.TryGetProperty("obsPassword", out var opw) ? opw.GetString() : null;
@@ -347,7 +395,7 @@ public sealed class TelemetryServer : IDisposable
                 if (root.TryGetProperty("macros", out var mc) && mc.ValueKind == JsonValueKind.Array)
                     macros = JsonSerializer.Deserialize<List<MacroButton>>(mc.GetRawText());
 
-                _config.UpdateConfig(blocks, cols, rows, theme, fontScale, macros, standby, autoSw, city, obsPort, obsPass);
+                _config.UpdateConfig(blocks, cols, rows, theme, fontScale, macros, standby, autoSw, gdMode, gList, city, obsPort, obsPass);
                 await WriteJsonAsync(res, "{\"ok\":true}");
             }
             catch { res.StatusCode = 400; await WriteJsonAsync(res, "{\"ok\":false}"); }
@@ -406,7 +454,7 @@ public sealed class TelemetryServer : IDisposable
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>PC Monitor USB v13 — Flagship Bento Studio</title>
+<title>PC Monitor USB v15 — Swipe Carousel Studio</title>
 <style>
   * { box-sizing: border-box; }
   body { background:#090d14; color:#e6edf3; font-family:system-ui,-apple-system,sans-serif; margin:0; padding:22px; max-width:1060px; margin:auto; }
@@ -479,7 +527,7 @@ public sealed class TelemetryServer : IDisposable
 </style>
 </head>
 <body>
-  <h1>PC Monitor USB v13 — Flagship Bento Studio</h1>
+  <h1>PC Monitor USB v15 — Swipe Carousel Studio</h1>
   <div class="sub">Наведи на любой блок в мини-телефоне: тяни мышкой на любую клетку, меняй размер (W± / H±), цвет и добавляй новые виджеты. На телефоне обновляется мгновенно.</div>
 
   <div class="topBar">
@@ -544,6 +592,25 @@ public sealed class TelemetryServer : IDisposable
     </div>
   </div>
 
+  <h2>Определение игр (Авто или свой список .exe)</h2>
+  <div class="card">
+    <div class="row" style="margin-bottom:10px">
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <button class="btn" id="gd_auto" onclick="setGameDetectMode('auto')">Автоопределение (все игры)</button>
+        <button class="btn" id="gd_whitelist" onclick="setGameDetectMode('whitelist')">Только мой список (.exe)</button>
+      </div>
+      <button class="btn" onclick="loadRunningProcs()">🔍 Показать открытые окна</button>
+    </div>
+    <div id="whitelistBox" style="display:none">
+      <div style="display:flex;gap:8px;margin-bottom:10px">
+        <input type="text" id="newGameExe" placeholder="Впиши .exe игры, например: RDR2.exe или Cyberpunk2077.exe">
+        <button class="btn btnGreen" style="white-space:nowrap" onclick="addGameExe()">+ Добавить</button>
+      </div>
+      <div id="runningProcs" class="chips" style="margin-bottom:10px"></div>
+      <div id="gameChips" class="chips"></div>
+    </div>
+  </div>
+
   <h2>OBS Studio WebSocket</h2>
   <div class="card">
     <div class="row">
@@ -584,7 +651,7 @@ const DEFAULT_COLORS = {
 };
 
 let layoutCols = 4, layoutRows = 3, layoutBlocks = [], allBlockTypes = [], macros = [], latestData = {};
-let theme = 'midnight', fontScale = 1.0, standbyMode = 'off', autoSwitchModes = false, dragBlockId = null, lastBgVer = -1, autoStartOn = false;
+let theme = 'midnight', fontScale = 1.0, standbyMode = 'off', autoSwitchModes = false, gameDetectMode = 'auto', gameWhitelist = [], dragBlockId = null, lastBgVer = -1, autoStartOn = false;
 const history = {};
 
 async function init() {
@@ -598,6 +665,8 @@ async function init() {
   fontScale = data.fontScale || 1.0;
   standbyMode = data.standbyMode || 'off';
   autoSwitchModes = !!data.autoSwitchModes;
+  gameDetectMode = data.gameDetectMode || 'auto';
+  gameWhitelist = data.gameWhitelist || [];
   macros = data.macros || [];
 
   document.getElementById('weatherCity').value = data.weatherCity || '';
@@ -606,7 +675,7 @@ async function init() {
   document.getElementById('obsPort').value = data.obsPort || 4455;
   document.getElementById('obsPass').value = data.obsPassword || '';
 
-  updateStandbyBtn(); updateAutoSwBtn(); renderPalette(); renderCanvas(); renderMacros(); pollAutoStart();
+  updateStandbyBtn(); updateAutoSwBtn(); renderGameWhitelist(); renderPalette(); renderCanvas(); renderMacros(); pollAutoStart();
   setInterval(poll, 800); setInterval(pollSession, 3000);
   poll(); pollSession();
 }
@@ -674,6 +743,37 @@ function updateAutoSwBtn() {
   if (!b) return;
   b.textContent = autoSwitchModes ? '✓ Авто-режимы: Вкл' : 'Авто-режимы: Выкл';
   b.classList.toggle('btnOn', autoSwitchModes);
+}
+function setGameDetectMode(mode) { gameDetectMode = mode; renderGameWhitelist(); saveConfig(); }
+function renderGameWhitelist() {
+  document.getElementById('gd_auto').classList.toggle('btnOn', gameDetectMode === 'auto');
+  document.getElementById('gd_whitelist').classList.toggle('btnOn', gameDetectMode === 'whitelist');
+  document.getElementById('whitelistBox').style.display = gameDetectMode === 'whitelist' ? 'block' : 'none';
+  document.getElementById('gameChips').innerHTML = gameWhitelist.map(g =>
+    `<div class="chip" style="border-color:#38bdf8">${g} <span style="color:#f85149;margin-left:6px" onclick="removeGameExe('${g.replace(/'/g,"")}')">×</span></div>`
+  ).join('') || '<span style="font-size:12px;color:#8b949e">Список пуст — добавь .exe своих игр.</span>';
+}
+function addGameExe(nameOpt) {
+  const inp = document.getElementById('newGameExe');
+  let val = (nameOpt || inp.value || '').trim();
+  if (!val) return;
+  if (!val.toLowerCase().endsWith('.exe')) val += '.exe';
+  if (!gameWhitelist.some(x => x.toLowerCase() === val.toLowerCase())) {
+    gameWhitelist.push(val);
+    renderGameWhitelist(); saveConfig();
+  }
+  if (!nameOpt) inp.value = '';
+}
+function removeGameExe(name) {
+  gameWhitelist = gameWhitelist.filter(x => x.toLowerCase() !== name.toLowerCase());
+  renderGameWhitelist(); saveConfig();
+}
+async function loadRunningProcs() {
+  if (gameDetectMode !== 'whitelist') setGameDetectMode('whitelist');
+  const r = await fetch('/api/processes');
+  const list = await r.json();
+  document.getElementById('runningProcs').innerHTML = '<span style="font-size:11px;color:#8b949e;width:100%">Кликни по открытой программе, чтобы добавить в список игр:</span>' +
+    list.map(p => `<div class="chip" onclick="addGameExe('${p.replace(/'/g,"")}')">+ ${p}</div>`).join('');
 }
 async function toggleAutoSwitch() { autoSwitchModes = !autoSwitchModes; updateAutoSwBtn(); await saveConfig(); }
 function exportLayout() {
@@ -969,7 +1069,7 @@ async function saveWeatherCity() { await saveConfig(); setTimeout(poll, 1200); }
 function setTheme(t) { theme = t; saveConfig(); }
 function setFontScale(v) { fontScale = parseFloat(v); document.getElementById('fontVal').textContent = Math.round(fontScale*100)+'%'; saveConfig(); }
 function updateStandbyBtn() { const b = document.getElementById('standbyBtn'); b.textContent = standbyMode === 'auto' ? '✓ Часы вне игры: Авто' : 'Часы вне игры: Выкл'; b.classList.toggle('btnOn', standbyMode === 'auto'); }
-async function toggleStandby() { standbyMode = standbyMode === 'auto' ? 'off' : 'auto'; updateStandbyBtn(); updateAutoSwBtn(); await saveConfig(); }
+async function toggleStandby() { standbyMode = standbyMode === 'auto' ? 'off' : 'auto'; updateStandbyBtn(); updateAutoSwBtn(); renderGameWhitelist(); await saveConfig(); }
 async function uploadBg(input) { if (!input.files || !input.files[0]) return; await fetch('/api/wallpaper', { method:'POST', body: input.files[0] }); input.value=''; setTimeout(poll, 250); }
 async function clearBg() { await fetch('/api/wallpaper', { method:'DELETE' }); setTimeout(poll, 250); }
 async function ocCmd(profile) { await fetch('/api/oc', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ profile }) }); setTimeout(poll, 250); }
@@ -993,7 +1093,7 @@ async function saveConfig() {
   await fetch('/api/config', {
     method:'POST', headers:{'Content-Type':'application/json'},
     body: JSON.stringify({
-      layoutCols, layoutRows, layoutBlocks, theme, fontScale, standbyMode, autoSwitchModes, macros,
+      layoutCols, layoutRows, layoutBlocks, theme, fontScale, standbyMode, autoSwitchModes, gameDetectMode, gameWhitelist, macros,
       weatherCity: document.getElementById('weatherCity').value.trim(),
       obsPort: parseInt(document.getElementById('obsPort').value || '4455', 10),
       obsPassword: document.getElementById('obsPass').value || ''

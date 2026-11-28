@@ -5,7 +5,6 @@
     android:layout_height="match_parent"
     android:background="#090C10">
 
-    <!-- Optional custom glassmorphism wallpaper -->
     <ImageView
         android:id="@+id/ivCustomBg"
         android:layout_width="match_parent"
@@ -24,28 +23,31 @@
         android:id="@+id/rootLayout"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:orientation="vertical"
-        android:padding="10dp">
+        android:orientation="vertical">
 
+        <!-- Compact minimal top status strip -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingBottom="6dp">
+            android:paddingLeft="10dp"
+            android:paddingTop="6dp"
+            android:paddingRight="10dp"
+            android:paddingBottom="2dp">
 
             <TextView
                 android:id="@+id/tvStatus"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:background="@drawable/status_pill_bg"
-                android:paddingLeft="11dp"
-                android:paddingTop="5dp"
-                android:paddingRight="11dp"
-                android:paddingBottom="5dp"
-                android:text="○ Ожидание ПК..."
+                android:paddingLeft="9dp"
+                android:paddingTop="3dp"
+                android:paddingRight="9dp"
+                android:paddingBottom="3dp"
+                android:text="○ USB..."
                 android:textColor="#D29922"
-                android:textSize="12sp"
+                android:textSize="11sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -58,8 +60,8 @@
                 android:paddingLeft="8dp"
                 android:paddingRight="6dp"
                 android:text=""
-                android:textColor="#8B949E"
-                android:textSize="12sp" />
+                android:textColor="#94A3B8"
+                android:textSize="11sp" />
 
             <TextView
                 android:id="@+id/btnUpdateApp"
@@ -67,10 +69,10 @@
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="5dp"
                 android:background="@drawable/status_pill_bg"
-                android:paddingLeft="9dp"
-                android:paddingTop="5dp"
-                android:paddingRight="9dp"
-                android:paddingBottom="5dp"
+                android:paddingLeft="8dp"
+                android:paddingTop="3dp"
+                android:paddingRight="8dp"
+                android:paddingBottom="3dp"
                 android:text="⬇ Обновить"
                 android:textColor="#3FB950"
                 android:textSize="11sp"
@@ -83,10 +85,10 @@
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="5dp"
                 android:background="@drawable/status_pill_bg"
-                android:paddingLeft="9dp"
-                android:paddingTop="5dp"
-                android:paddingRight="9dp"
-                android:paddingBottom="5dp"
+                android:paddingLeft="8dp"
+                android:paddingTop="3dp"
+                android:paddingRight="8dp"
+                android:paddingBottom="3dp"
                 android:text="◎ Меню"
                 android:textColor="#38BDF8"
                 android:textSize="11sp"
@@ -98,56 +100,13 @@
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="5dp"
                 android:background="@drawable/status_pill_bg"
-                android:paddingLeft="9dp"
-                android:paddingTop="5dp"
-                android:paddingRight="9dp"
-                android:paddingBottom="5dp"
+                android:paddingLeft="8dp"
+                android:paddingTop="3dp"
+                android:paddingRight="8dp"
+                android:paddingBottom="3dp"
                 android:text="✨ Главный"
-                android:textColor="#38BDF8"
-                android:textSize="11sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/btnClockMode"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="5dp"
-                android:background="@drawable/status_pill_bg"
-                android:paddingLeft="8dp"
-                android:paddingTop="5dp"
-                android:paddingRight="8dp"
-                android:paddingBottom="5dp"
-                android:text="🕒"
-                android:textColor="#E6EDF3"
-                android:textSize="12sp" />
-
-            <TextView
-                android:id="@+id/btnMixer"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="5dp"
-                android:background="@drawable/status_pill_bg"
-                android:paddingLeft="8dp"
-                android:paddingTop="5dp"
-                android:paddingRight="8dp"
-                android:paddingBottom="5dp"
-                android:text="🎚"
-                android:textColor="#E6EDF3"
-                android:textSize="12sp" />
-
-            <TextView
-                android:id="@+id/btnMacros"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="5dp"
-                android:background="@drawable/status_pill_bg"
-                android:paddingLeft="8dp"
-                android:paddingTop="5dp"
-                android:paddingRight="8dp"
-                android:paddingBottom="5dp"
-                android:text="⚡"
-                android:textColor="#E6EDF3"
-                android:textSize="12sp" />
+                android:textColor="#E2E8F0"
+                android:textSize="11sp" />
 
             <TextView
                 android:id="@+id/btnDim"
@@ -155,487 +114,42 @@
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="5dp"
                 android:background="@drawable/status_pill_bg"
-                android:paddingLeft="8dp"
-                android:paddingTop="5dp"
-                android:paddingRight="8dp"
-                android:paddingBottom="5dp"
+                android:paddingLeft="7dp"
+                android:paddingTop="3dp"
+                android:paddingRight="7dp"
+                android:paddingBottom="3dp"
                 android:text="☀"
                 android:textColor="#C9D1D9"
-                android:textSize="12sp" />
+                android:textSize="11sp" />
 
             <TextView
                 android:id="@+id/btnRotate"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="5dp"
                 android:background="@drawable/status_pill_bg"
-                android:paddingLeft="8dp"
-                android:paddingTop="5dp"
-                android:paddingRight="8dp"
-                android:paddingBottom="5dp"
+                android:paddingLeft="7dp"
+                android:paddingTop="3dp"
+                android:paddingRight="7dp"
+                android:paddingBottom="3dp"
                 android:text="⟳"
                 android:textColor="#C9D1D9"
-                android:textSize="12sp" />
-
-            <TextView
-                android:id="@+id/btnSettings"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="@drawable/status_pill_bg"
-                android:paddingLeft="8dp"
-                android:paddingTop="5dp"
-                android:paddingRight="8dp"
-                android:paddingBottom="5dp"
-                android:text="⚙"
-                android:textColor="#E6EDF3"
-                android:textSize="12sp" />
+                android:textSize="11sp" />
         </LinearLayout>
 
-        <GridLayout
-            android:id="@+id/metricsGrid"
+        <!-- Silky-smooth 6-Page Horizontal Swipe Carousel (just like the TikTok video!) -->
+        <androidx.viewpager2.widget.ViewPager2
+            android:id="@+id/viewPager"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="1"
-            android:alignmentMode="alignBounds"
-            android:useDefaultMargins="false" />
+            android:layout_weight="1" />
 
-        <TextView
-            android:id="@+id/tvMiniMedia"
+        <!-- Glowing Page Indicator Dots (● ○ ○ ○ ○ ○) -->
+        <LinearLayout
+            android:id="@+id/dotsContainer"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
+            android:layout_height="18dp"
             android:gravity="center"
-            android:maxLines="1"
-            android:paddingTop="4dp"
-            android:text="⌃ Свайп вверх — плеер · ⇠ Свайп влево — кнопки"
-            android:textColor="#6E7681"
-            android:textSize="11sp" />
-    </LinearLayout>
-
-    <!-- STANDBY DESK CLOCK OVERLAY -->
-    <LinearLayout
-        android:id="@+id/standbyOverlay"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:background="#E605070A"
-        android:gravity="center"
-        android:orientation="vertical"
-        android:padding="24dp"
-        android:visibility="gone">
-
-        <TextView
-            android:id="@+id/tvClockTime"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:fontFamily="monospace"
-            android:text="12:00"
-            android:textColor="#FFFFFF"
-            android:textSize="76sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/tvClockDate"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text=""
-            android:textColor="#8B949E"
-            android:textSize="16sp" />
-
-        <TextView
-            android:id="@+id/tvClockMedia"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:background="@drawable/glass_pill"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:paddingLeft="16dp"
-            android:paddingTop="7dp"
-            android:paddingRight="16dp"
-            android:paddingBottom="7dp"
-            android:text="Нажми в любом месте — вернуться к датчикам"
-            android:textColor="#C9D1D9"
-            android:textSize="13sp" />
-    </LinearLayout>
-
-    <!-- CLEAN RESPONSIVE NEXT-GEN MEDIA PLAYER -->
-    <FrameLayout
-        android:id="@+id/mediaOverlay"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:background="#090C10"
-        android:visibility="gone">
-
-        <ImageView
-            android:id="@+id/ivMediaBackdrop"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:alpha="0.88"
-            android:scaleType="centerCrop" />
-
-        <View
-            android:id="@+id/mediaScrim"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:background="@drawable/media_scrim" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:gravity="center_horizontal"
-            android:orientation="vertical"
-            android:paddingLeft="20dp"
-            android:paddingTop="12dp"
-            android:paddingRight="20dp"
-            android:paddingBottom="14dp">
-
-            <View
-                android:id="@+id/btnCloseMedia"
-                android:layout_width="48dp"
-                android:layout_height="5dp"
-                android:layout_marginBottom="10dp"
-                android:background="@drawable/glass_pill" />
-
-            <LinearLayout
-                android:id="@+id/mediaBody"
-                android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="1"
-                android:gravity="center"
-                android:orientation="horizontal">
-
-                <ImageView
-                    android:id="@+id/ivMediaArt"
-                    android:layout_width="148dp"
-                    android:layout_height="148dp"
-                    android:layout_margin="12dp"
-                    android:background="@drawable/card_bg"
-                    android:elevation="16dp"
-                    android:scaleType="centerCrop"
-                    android:visibility="gone" />
-
-                <LinearLayout
-                    android:id="@+id/mediaRightCol"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:gravity="center_horizontal"
-                    android:orientation="vertical"
-                    android:paddingLeft="8dp"
-                    android:paddingRight="8dp">
-
-                    <LinearLayout
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:id="@+id/tvMediaStatus"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:letterSpacing="0.08"
-                            android:text="NOW PLAYING"
-                            android:textAllCaps="true"
-                            android:textColor="#58A6FF"
-                            android:textSize="11sp"
-                            android:textStyle="bold" />
-
-                        <com.pcmonitor.usb.AudioVisualizerView
-                            android:id="@+id/audioVisualizer"
-                            android:layout_width="96dp"
-                            android:layout_height="18dp"
-                            android:layout_marginStart="10dp" />
-                    </LinearLayout>
-
-                    <TextView
-                        android:id="@+id/tvMediaTitle"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:ellipsize="end"
-                        android:gravity="center"
-                        android:maxLines="2"
-                        android:text="Ничего не играет"
-                        android:textColor="#FFFFFF"
-                        android:textSize="22sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tvMediaArtist"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:ellipsize="end"
-                        android:gravity="center"
-                        android:maxLines="1"
-                        android:text=""
-                        android:textColor="#C2CCD6"
-                        android:textSize="14sp" />
-
-                    <ProgressBar
-                        android:id="@+id/mediaProgress"
-                        style="?android:attr/progressBarStyleHorizontal"
-                        android:layout_width="match_parent"
-                        android:layout_height="4dp"
-                        android:layout_marginTop="12dp"
-                        android:max="1000"
-                        android:progress="0" />
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="3dp"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:id="@+id/tvMediaPos"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:fontFamily="monospace"
-                            android:text="0:00"
-                            android:textColor="#9AA6B2"
-                            android:textSize="11sp" />
-
-                        <TextView
-                            android:id="@+id/tvMediaDur"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:fontFamily="monospace"
-                            android:text="0:00"
-                            android:textColor="#9AA6B2"
-                            android:textSize="11sp" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:gravity="center"
-                        android:orientation="horizontal">
-
-                        <ImageView
-                            android:id="@+id/btnPrev"
-                            android:layout_width="48dp"
-                            android:layout_height="48dp"
-                            android:layout_marginEnd="18dp"
-                            android:background="@drawable/glass_circle_btn"
-                            android:padding="11dp"
-                            android:src="@drawable/ic_prev" />
-
-                        <ImageView
-                            android:id="@+id/btnPlayPause"
-                            android:layout_width="62dp"
-                            android:layout_height="62dp"
-                            android:layout_marginEnd="18dp"
-                            android:background="@drawable/glass_circle_btn"
-                            android:elevation="8dp"
-                            android:padding="15dp"
-                            android:src="@drawable/ic_play" />
-
-                        <ImageView
-                            android:id="@+id/btnNext"
-                            android:layout_width="48dp"
-                            android:layout_height="48dp"
-                            android:background="@drawable/glass_circle_btn"
-                            android:padding="11dp"
-                            android:src="@drawable/ic_next" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:layout_width="wrap_content"
-                        android:layout_height="38dp"
-                        android:layout_marginTop="12dp"
-                        android:background="@drawable/glass_pill"
-                        android:gravity="center"
-                        android:orientation="horizontal"
-                        android:paddingLeft="10dp"
-                        android:paddingRight="10dp">
-
-                        <ImageView
-                            android:id="@+id/btnVolDown"
-                            android:layout_width="36dp"
-                            android:layout_height="36dp"
-                            android:padding="8dp"
-                            android:src="@drawable/ic_vol_down" />
-
-                        <ImageView
-                            android:id="@+id/btnVolMute"
-                            android:layout_width="36dp"
-                            android:layout_height="36dp"
-                            android:layout_marginStart="6dp"
-                            android:layout_marginEnd="6dp"
-                            android:padding="8dp"
-                            android:src="@drawable/ic_vol_mute" />
-
-                        <ImageView
-                            android:id="@+id/btnVolUp"
-                            android:layout_width="36dp"
-                            android:layout_height="36dp"
-                            android:padding="8dp"
-                            android:src="@drawable/ic_vol_up" />
-                    </LinearLayout>
-                </LinearLayout>
-            </LinearLayout>
-        </LinearLayout>
-    </FrameLayout>
-
-    <!-- Swipe-Left Modern Stream Deck + Live OBS Panel -->
-    <LinearLayout
-        android:id="@+id/macroOverlay"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:background="#F5090C10"
-        android:orientation="vertical"
-        android:padding="12dp"
-        android:visibility="gone">
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingBottom="6dp">
-
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="⚡ STREAM DECK"
-                android:textColor="#E6EDF3"
-                android:textSize="14sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/btnCloseMacros"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="@drawable/status_pill_bg"
-                android:paddingLeft="12dp"
-                android:paddingTop="5dp"
-                android:paddingRight="12dp"
-                android:paddingBottom="5dp"
-                android:text="✕ Свайп вправо"
-                android:textColor="#8B949E"
-                android:textSize="12sp" />
-        </LinearLayout>
-
-        <!-- Live OBS Status & Scene Switcher Bar (shown automatically when OBS WebSocket connects) -->
-        <HorizontalScrollView
-            android:id="@+id/obsBar"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="8dp"
-            android:scrollbars="none"
-            android:visibility="gone">
-
-            <LinearLayout
-                android:id="@+id/obsRow"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:id="@+id/btnObsStream"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="8dp"
-                    android:background="@drawable/status_pill_bg"
-                    android:paddingLeft="12dp"
-                    android:paddingTop="6dp"
-                    android:paddingRight="12dp"
-                    android:paddingBottom="6dp"
-                    android:text="● OBS Стрим"
-                    android:textColor="#E6EDF3"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/btnObsRecord"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="10dp"
-                    android:background="@drawable/status_pill_bg"
-                    android:paddingLeft="12dp"
-                    android:paddingTop="6dp"
-                    android:paddingRight="12dp"
-                    android:paddingBottom="6dp"
-                    android:text="⏺ Запись"
-                    android:textColor="#E6EDF3"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <LinearLayout
-                    android:id="@+id/obsScenesRow"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal" />
-            </LinearLayout>
-        </HorizontalScrollView>
-
-        <GridLayout
-            android:id="@+id/macroGrid"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:alignmentMode="alignBounds"
-            android:useDefaultMargins="false" />
-    </LinearLayout>
-
-    <!-- Per-App Windows Volume Mixer Overlay -->
-    <LinearLayout
-        android:id="@+id/mixerOverlay"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:background="#F5090C10"
-        android:orientation="vertical"
-        android:padding="14dp"
-        android:visibility="gone">
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingBottom="10dp">
-
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="🎚 Микшер громкости Windows"
-                android:textColor="#E6EDF3"
-                android:textSize="15sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/btnCloseMixer"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="@drawable/status_pill_bg"
-                android:paddingLeft="12dp"
-                android:paddingTop="5dp"
-                android:paddingRight="12dp"
-                android:paddingBottom="5dp"
-                android:text="✕ Закрыть"
-                android:textColor="#8B949E"
-                android:textSize="12sp" />
-        </LinearLayout>
-
-        <ScrollView
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1">
-
-            <LinearLayout
-                android:id="@+id/mixerList"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical" />
-        </ScrollView>
+            android:orientation="horizontal" />
     </LinearLayout>
 
     <!-- Futuristic Radial Pie Menu Overlay -->

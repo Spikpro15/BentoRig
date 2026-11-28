@@ -3,9 +3,6 @@ using System.Net.NetworkInformation;
 
 namespace PCMonitorAgent;
 
-/// <summary>
-/// Background ICMP Ping & Jitter monitor + Top-3 RAM-consuming process tracker.
-/// </summary>
 public sealed class PingMonitor : IDisposable
 {
     private readonly CancellationTokenSource _cts = new();
@@ -38,7 +35,6 @@ public sealed class PingMonitor : IDisposable
                     PingMs = (int)Math.Round(ms);
                     _recentPings.Enqueue(ms);
                     while (_recentPings.Count > 10) _recentPings.Dequeue();
-
                     if (_recentPings.Count >= 2)
                     {
                         var arr = _recentPings.ToArray();
@@ -47,10 +43,7 @@ public sealed class PingMonitor : IDisposable
                         JitterMs = (int)Math.Round(diffSum / (arr.Length - 1));
                     }
                 }
-                else
-                {
-                    tIdx = (tIdx + 1) % targets.Length;
-                }
+                else tIdx = (tIdx + 1) % targets.Length;
             }
             catch { tIdx = (tIdx + 1) % targets.Length; }
 
@@ -64,7 +57,7 @@ public sealed class PingMonitor : IDisposable
         {
             try
             {
-                var grouped = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+                var grouped = new Dictionary<string, (long Bytes, int MainPid)>(StringComparer.OrdinalIgnoreCase);
                 foreach (var p in Process.GetProcesses())
                 {
                     try
@@ -72,32 +65,32 @@ public sealed class PingMonitor : IDisposable
                         var name = p.ProcessName;
                         if (string.IsNullOrEmpty(name) || name is "Idle" or "System" or "Memory Compression") continue;
                         long mem = p.WorkingSet64;
-                        if (grouped.TryGetValue(name, out var prev)) grouped[name] = prev + mem;
-                        else grouped[name] = mem;
+                        if (grouped.TryGetValue(name, out var prev))
+                            grouped[name] = (prev.Bytes + mem, prev.MainPid);
+                        else
+                            grouped[name] = (mem, p.Id);
                     }
                     catch { }
                     finally { p.Dispose(); }
                 }
 
                 TopProcesses = grouped
-                    .OrderByDescending(kv => kv.Value)
-                    .Take(3)
+                    .OrderByDescending(kv => kv.Value.Bytes)
+                    .Take(12)
                     .Select(kv => new TopProcessItem
                     {
+                        Pid = kv.Value.MainPid,
                         Name = kv.Key,
-                        RamGb = Math.Round(kv.Value / 1073741824.0, 2)
+                        RamMb = (int)Math.Round(kv.Value.Bytes / 1048576.0),
+                        RamGb = Math.Round(kv.Value.Bytes / 1073741824.0, 2)
                     })
                     .ToList();
             }
             catch { }
 
-            try { await Task.Delay(3000, ct); } catch { break; }
+            try { await Task.Delay(2500, ct); } catch { break; }
         }
     }
 
-    public void Dispose()
-    {
-        _cts.Cancel();
-        _cts.Dispose();
-    }
+    public void Dispose() { _cts.Cancel(); _cts.Dispose(); }
 }
