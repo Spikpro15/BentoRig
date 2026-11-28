@@ -954,7 +954,7 @@ class MainActivity : AppCompatActivity() {
             "top_procs" -> { lbl = "ТОП ОЗУ"; val a = d.optJSONArray("topProcesses"); if (a != null && a.length() > 0) { valStr = a.optJSONObject(0)?.optString("name", "--") ?: "--"; sub = "${String.format("%.1f", a.optJSONObject(0)?.optDouble("ramGb") ?: 0.0)} ГБ" } }
         }
         tvLbl.text = lbl; tvLbl.setTextColor(accent); tvVal.text = valStr; tvUnit.text = unit; tvSub.text = sub
-        if (norm != null) { spark.addPoint(norm, accent); gauge?.setGauge(norm, accent) }
+        norm?.let { n -> spark.addPoint(n, accent); gauge?.setGauge(n, accent) }
         v.background = makeGlassBlockBg(accent, critical && alertPulseToggle)
     }
 
