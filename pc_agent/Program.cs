@@ -86,10 +86,22 @@ static class Program
                 try
                 {
                     var (curFps, low1, game, pid) = fps.GetCurrentFps();
-                    payload.Fps = curFps;
-                    payload.Fps1Low = low1;
-                    payload.ActiveGame = game;
-                    activePid = pid;
+                    bool allowed = true;
+                    if (cfg.GameDetectMode == "whitelist")
+                    {
+                        allowed = !string.IsNullOrEmpty(game) && cfg.GameWhitelist.Any(w =>
+                        {
+                            var clean = Path.GetFileNameWithoutExtension(w.Trim());
+                            return clean.Equals(game, StringComparison.OrdinalIgnoreCase);
+                        });
+                    }
+                    if (allowed)
+                    {
+                        payload.Fps = curFps;
+                        payload.Fps1Low = low1;
+                        payload.ActiveGame = game;
+                        activePid = pid;
+                    }
                 }
                 catch { }
 
