@@ -138,6 +138,37 @@ public class AppConfig
             new() { Id = "s7", Type = "ram",           X = 3, Y = 2, W = 1, H = 1, Color = "#A78BFA" },
             new() { Id = "s8", Type = "network",       X = 4, Y = 2, W = 1, H = 1, Color = "#FB923C" }
         }),
+        "pulse_game" => (4, 3, new List<LayoutBlock>
+        {
+            new() { Id = "pg1", Type = "fps",          X = 0, Y = 0, W = 2, H = 1, Color = "#F06A2E" },
+            new() { Id = "pg2", Type = "media_player", X = 2, Y = 0, W = 2, H = 2, Color = "#E8A33A" },
+            new() { Id = "pg3", Type = "gpu",          X = 0, Y = 1, W = 1, H = 1, Color = "#E07A3E" },
+            new() { Id = "pg4", Type = "cpu",          X = 1, Y = 1, W = 1, H = 1, Color = "#D99B52" },
+            new() { Id = "pg5", Type = "ping",         X = 0, Y = 2, W = 1, H = 1, Color = "#6B9E78" },
+            new() { Id = "pg6", Type = "ram",          X = 1, Y = 2, W = 1, H = 1, Color = "#C2845A" },
+            new() { Id = "pg7", Type = "obs_live",     X = 2, Y = 2, W = 1, H = 1, Color = "#C93B2B" },
+            new() { Id = "pg8", Type = "gpu_temp",     X = 3, Y = 2, W = 1, H = 1, Color = "#F06A2E" }
+        }),
+        "pulse_stream" => (5, 3, new List<LayoutBlock>
+        {
+            new() { Id = "ps1", Type = "obs_live",     X = 0, Y = 0, W = 2, H = 2, Color = "#C93B2B" },
+            new() { Id = "ps2", Type = "media_player", X = 2, Y = 0, W = 2, H = 2, Color = "#E8A33A" },
+            new() { Id = "ps3", Type = "fps",          X = 4, Y = 0, W = 1, H = 2, Color = "#F06A2E" },
+            new() { Id = "ps4", Type = "gpu",          X = 0, Y = 2, W = 1, H = 1, Color = "#E07A3E" },
+            new() { Id = "ps5", Type = "cpu",          X = 1, Y = 2, W = 1, H = 1, Color = "#D99B52" },
+            new() { Id = "ps6", Type = "ram",          X = 2, Y = 2, W = 1, H = 1, Color = "#C2845A" },
+            new() { Id = "ps7", Type = "ping",         X = 3, Y = 2, W = 1, H = 1, Color = "#6B9E78" },
+            new() { Id = "ps8", Type = "network",      X = 4, Y = 2, W = 1, H = 1, Color = "#F06A2E" }
+        }),
+        "pulse_office" => (4, 3, new List<LayoutBlock>
+        {
+            new() { Id = "po1", Type = "clock_weather", X = 0, Y = 0, W = 2, H = 2, Color = "#F06A2E" },
+            new() { Id = "po2", Type = "media_player",  X = 2, Y = 0, W = 2, H = 2, Color = "#E8A33A" },
+            new() { Id = "po3", Type = "cpu",           X = 0, Y = 2, W = 1, H = 1, Color = "#D99B52" },
+            new() { Id = "po4", Type = "gpu",           X = 1, Y = 2, W = 1, H = 1, Color = "#E07A3E" },
+            new() { Id = "po5", Type = "ram",           X = 2, Y = 2, W = 1, H = 1, Color = "#C2845A" },
+            new() { Id = "po6", Type = "top_procs",     X = 3, Y = 2, W = 1, H = 1, Color = "#6B9E78" }
+        }),
         _ => (4, 3, new List<LayoutBlock>
         {
             new() { Id = "p1", Type = "clock_weather", X = 0, Y = 0, W = 2, H = 2, Color = "#38BDF8" },

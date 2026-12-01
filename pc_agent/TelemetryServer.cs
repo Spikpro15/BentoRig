@@ -454,7 +454,7 @@ public sealed class TelemetryServer : IDisposable
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>PC Monitor USB v15 — Swipe Carousel Studio</title>
+<title>PC Monitor USB v16 — BentoRig Studio + Pulse Deck</title>
 <style>
   * { box-sizing: border-box; }
   body { background:#090d14; color:#e6edf3; font-family:system-ui,-apple-system,sans-serif; margin:0; padding:22px; max-width:1060px; margin:auto; }
@@ -471,7 +471,18 @@ public sealed class TelemetryServer : IDisposable
   .btnOn { border-color:#38bdf8; background:#0f2942; color:#38bdf8; }
 
   .phoneWrap { display:flex; justify-content:center; margin:14px 0 18px; }
-  .phoneFrame {
+  .phoneFrame.theme-pulse {
+      background: linear-gradient(155deg, #0E0E10 0%, #09090B 100%) !important;
+      border-color: #2A2A30 !important;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.75) !important;
+    }
+    .phoneFrame.theme-pulse .tile {
+      background: #161619 !important;
+      border-color: #2A2A30 !important;
+      border-radius: 12px !important;
+      box-shadow: none !important;
+    }
+    .phoneFrame {
     background:radial-gradient(circle at 20% 20%, #16304a 0%, #0a101b 55%, #070a10 100%);
     background-size:cover; background-position:center;
     border:5px solid #2b3442; border-radius:30px; padding:14px;
@@ -527,7 +538,7 @@ public sealed class TelemetryServer : IDisposable
 </style>
 </head>
 <body>
-  <h1>PC Monitor USB v15 — Swipe Carousel Studio</h1>
+  <h1>PC Monitor USB v16 — BentoRig Studio + Pulse Deck</h1>
   <div class="sub">Наведи на любой блок в мини-телефоне: тяни мышкой на любую клетку, меняй размер (W± / H±), цвет и добавляй новые виджеты. На телефоне обновляется мгновенно.</div>
 
   <div class="topBar">
@@ -545,6 +556,9 @@ public sealed class TelemetryServer : IDisposable
     <button class="btn" onclick="applyPreset('gamer')">🎮 Игровой (3×2)</button>
     <button class="btn" onclick="applyPreset('streamer')">📺 Стример (5×3)</button>
     <button class="btn" onclick="applyPreset('oc')">🔥 Разгон (4×3)</button>
+    <button class="btn" onclick="applyPreset('pulse_game')" style="border-color:#F06A2E;color:#FF9A6C">🟠 Пульс: Игра</button>
+    <button class="btn" onclick="applyPreset('pulse_stream')" style="border-color:#C93B2B;color:#FF8B7D">🎙 Пульс: Стрим</button>
+    <button class="btn" onclick="applyPreset('pulse_office')" style="border-color:#D99B52;color:#F3C68F">💼 Пульс: Офис</button>
     <div style="margin-left:auto;display:flex;gap:6px;align-items:center">
       <strong>Сетка:</strong>
       <button class="btn" id="g_4x3" onclick="setGrid(4,3)">4×3</button>
@@ -585,6 +599,7 @@ public sealed class TelemetryServer : IDisposable
     <button class="btn" id="th_amoled" onclick="setTheme('amoled')">AMOLED</button>
     <button class="btn" id="th_spide" onclick="setTheme('spide')">Тёплая Spide</button>
     <button class="btn" id="th_cyber" onclick="setTheme('cyber')">Киберпанк</button>
+    <button class="btn" id="th_pulse" onclick="setTheme('pulse')" style="border-color:#F06A2E">🟠 Пульс-Дека</button>
     <div style="margin-left:auto;display:flex;align-items:center;gap:8px">
       <strong>Шрифт:</strong>
       <input type="range" id="fontSlider" min="0.8" max="1.35" step="0.05" value="1.0" oninput="setFontScale(this.value)">
@@ -661,7 +676,7 @@ async function init() {
   layoutRows = data.layoutRows || 3;
   layoutBlocks = data.layoutBlocks || [];
   allBlockTypes = data.allBlockTypes || [];
-  theme = data.theme || 'midnight';
+  theme = data.theme || 'midnight'; syncThemePreview();
   fontScale = data.fontScale || 1.0;
   standbyMode = data.standbyMode || 'off';
   autoSwitchModes = !!data.autoSwitchModes;
@@ -713,7 +728,7 @@ function addBlock(type) {
     id: 'b_' + Date.now() + '_' + Math.floor(Math.random()*999),
     type, x: spot.x, y: spot.y, w, h, color: DEFAULT_COLORS[type] || '#38BDF8'
   });
-  renderCanvas(); saveConfig();
+  syncThemePreview(); renderCanvas(); saveConfig();
 }
 
 function removeBlock(id) {
@@ -851,6 +866,40 @@ function applyPreset(name) {
       { id:'o6', type:'fps',         x:0, y:2, w:2, h:1, color:'#22C55E' },
       { id:'o7', type:'gpu',         x:2, y:2, w:1, h:1, color:'#84CC16' },
       { id:'o8', type:'cpu_temp',    x:3, y:2, w:1, h:1, color:'#F59E0B' }
+    ];
+  } else if (name === 'pulse_game') {
+    layoutCols = 4; layoutRows = 3; theme = 'pulse';
+    layoutBlocks = [
+      { id:'pg1', type:'fps',          x:0, y:0, w:2, h:1, color:'#F06A2E' },
+      { id:'pg2', type:'media_player', x:2, y:0, w:2, h:2, color:'#E8A33A' },
+      { id:'pg3', type:'gpu',          x:0, y:1, w:1, h:1, color:'#E07A3E' },
+      { id:'pg4', type:'cpu',          x:1, y:1, w:1, h:1, color:'#D99B52' },
+      { id:'pg5', type:'ping',         x:0, y:2, w:1, h:1, color:'#6B9E78' },
+      { id:'pg6', type:'ram',          x:1, y:2, w:1, h:1, color:'#C2845A' },
+      { id:'pg7', type:'obs_live',     x:2, y:2, w:1, h:1, color:'#C93B2B' },
+      { id:'pg8', type:'gpu_temp',     x:3, y:2, w:1, h:1, color:'#F06A2E' }
+    ];
+  } else if (name === 'pulse_stream') {
+    layoutCols = 5; layoutRows = 3; theme = 'pulse';
+    layoutBlocks = [
+      { id:'ps1', type:'obs_live',     x:0, y:0, w:2, h:2, color:'#C93B2B' },
+      { id:'ps2', type:'media_player', x:2, y:0, w:2, h:2, color:'#E8A33A' },
+      { id:'ps3', type:'fps',          x:4, y:0, w:1, h:2, color:'#F06A2E' },
+      { id:'ps4', type:'gpu',          x:0, y:2, w:1, h:1, color:'#E07A3E' },
+      { id:'ps5', type:'cpu',          x:1, y:2, w:1, h:1, color:'#D99B52' },
+      { id:'ps6', type:'ram',          x:2, y:2, w:1, h:1, color:'#C2845A' },
+      { id:'ps7', type:'ping',         x:3, y:2, w:1, h:1, color:'#6B9E78' },
+      { id:'ps8', type:'network',      x:4, y:2, w:1, h:1, color:'#F06A2E' }
+    ];
+  } else if (name === 'pulse_office') {
+    layoutCols = 4; layoutRows = 3; theme = 'pulse';
+    layoutBlocks = [
+      { id:'po1', type:'clock_weather', x:0, y:0, w:2, h:2, color:'#F06A2E' },
+      { id:'po2', type:'media_player',  x:2, y:0, w:2, h:2, color:'#E8A33A' },
+      { id:'po3', type:'cpu',           x:0, y:2, w:1, h:1, color:'#D99B52' },
+      { id:'po4', type:'gpu',           x:1, y:2, w:1, h:1, color:'#E07A3E' },
+      { id:'po5', type:'ram',           x:2, y:2, w:1, h:1, color:'#C2845A' },
+      { id:'po6', type:'top_procs',     x:3, y:2, w:1, h:1, color:'#6B9E78' }
     ];
   } else if (name === 'streamer') {
     layoutCols = 5; layoutRows = 3;
@@ -1066,7 +1115,15 @@ function updateValues() {
 }
 
 async function saveWeatherCity() { await saveConfig(); setTimeout(poll, 1200); }
-function setTheme(t) { theme = t; saveConfig(); }
+function syncThemePreview() {
+  const pf = document.querySelector('.phoneFrame');
+  if (pf) pf.classList.toggle('theme-pulse', theme === 'pulse');
+  ['midnight','amoled','spide','cyber','pulse'].forEach(k => {
+    const el = document.getElementById('th_' + k);
+    if (el) el.classList.toggle('active', theme === k);
+  });
+}
+function setTheme(t) { theme = t; syncThemePreview(); renderCanvas(); saveConfig(); }
 function setFontScale(v) { fontScale = parseFloat(v); document.getElementById('fontVal').textContent = Math.round(fontScale*100)+'%'; saveConfig(); }
 function updateStandbyBtn() { const b = document.getElementById('standbyBtn'); b.textContent = standbyMode === 'auto' ? '✓ Часы вне игры: Авто' : 'Часы вне игры: Выкл'; b.classList.toggle('btnOn', standbyMode === 'auto'); }
 async function toggleStandby() { standbyMode = standbyMode === 'auto' ? 'off' : 'auto'; updateStandbyBtn(); updateAutoSwBtn(); renderGameWhitelist(); await saveConfig(); }

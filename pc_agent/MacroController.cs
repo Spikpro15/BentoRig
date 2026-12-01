@@ -40,6 +40,12 @@ public static class MacroController
             case "sys:screen_off":
                 try { PostMessage(HWND_BROADCAST, WM_SYSCOMMAND, (IntPtr)SC_MONITORPOWER, (IntPtr)2); return true; }
                 catch { return false; }
+            case "sys:sleep":
+                return TryLaunch("rundll32.exe", "powrprof.dll,SetSuspendState 0,1,0");
+            case "sys:replay":
+                return Trigger("Alt+F10");
+            case "sys:mute":
+                return Trigger("vol_mute");
             case "sys:clean_ram":
                 Task.Run(CleanRamWorkingSets);
                 return true;
@@ -74,10 +80,10 @@ public static class MacroController
         catch { return false; }
     }
 
-    private static bool TryLaunch(string target)
+    private static bool TryLaunch(string target, string args = "")
     {
         if (string.IsNullOrWhiteSpace(target)) return false;
-        try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); return true; }
+        try { Process.Start(new ProcessStartInfo(target, args) { UseShellExecute = true }); return true; }
         catch { return false; }
     }
 

@@ -9,6 +9,7 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.ImageDecoder
 import android.graphics.Outline
 import android.graphics.drawable.AnimatedImageDrawable
@@ -97,7 +98,8 @@ class MainActivity : AppCompatActivity() {
         "midnight" to ThemeColors(Color.parseColor("#13283F"), Color.parseColor("#070B12"), Color.parseColor("#121A26"), Color.parseColor("#2A3A4F"), Color.parseColor("#38BDF8")),
         "amoled"   to ThemeColors(Color.parseColor("#000000"), Color.parseColor("#000000"), Color.parseColor("#0A0A0A"), Color.parseColor("#1F242C"), Color.parseColor("#00E676")),
         "spide"    to ThemeColors(Color.parseColor("#291A14"), Color.parseColor("#0E0A08"), Color.parseColor("#1D1512"), Color.parseColor("#423027"), Color.parseColor("#FF8A50")),
-        "cyber"    to ThemeColors(Color.parseColor("#22103B"), Color.parseColor("#08050F"), Color.parseColor("#160E26"), Color.parseColor("#3D2566"), Color.parseColor("#D946EF"))
+        "cyber"    to ThemeColors(Color.parseColor("#22103B"), Color.parseColor("#08050F"), Color.parseColor("#160E26"), Color.parseColor("#3D2566"), Color.parseColor("#D946EF")),
+        "pulse"    to ThemeColors(Color.parseColor("#0E0E10"), Color.parseColor("#09090B"), Color.parseColor("#161619"), Color.parseColor("#2A2A30"), Color.parseColor("#F06A2E"))
     )
 
     private data class BentoBlock(val id: String, val type: String, val x: Int, val y: Int, val w: Int, val h: Int, val colorHex: String, val style: String = "spark")
@@ -452,6 +454,33 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderDots(activeIdx: Int) {
         dotsContainer.removeAllViews()
+        if (currentTheme == "pulse") {
+            val labels = listOf("Главная", "Графики", "Процессы", "Пульт", "Плеер", "Разгон")
+            for (i in labels.indices) {
+                val active = i == activeIdx
+                val pill = TextView(this).apply {
+                    text = if (active) "• ${labels[i]}" else labels[i]
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                    typeface = Typeface.create(Typeface.DEFAULT, if (active) Typeface.BOLD else Typeface.NORMAL)
+                    setTextColor(if (active) Color.parseColor("#F5F5F7") else Color.parseColor("#8B8B94"))
+                    setPadding(18, 6, 18, 6)
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                        setMargins(5, 0, 5, 0)
+                    }
+                    background = GradientDrawable().apply {
+                        cornerRadius = 16f
+                        setColor(if (active) Color.parseColor("#201C1A") else Color.parseColor("#141417"))
+                        setStroke(2, if (active) Color.parseColor("#F06A2E") else Color.parseColor("#26262C"))
+                    }
+                    setOnClickListener {
+                        it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        viewPager.setCurrentItem(i, true)
+                    }
+                }
+                dotsContainer.addView(pill)
+            }
+            return
+        }
         for (i in 0 until 6) {
             val active = i == activeIdx
             val dot = View(this).apply {
@@ -510,6 +539,21 @@ class MainActivity : AppCompatActivity() {
 
     private fun makeGlassBlockBg(accent: Int, criticalPulse: Boolean = false): GradientDrawable {
         val th = themes[currentTheme] ?: themes["midnight"]!!
+        if (currentTheme == "pulse") {
+            val alpha = if (hasCustomWallpaper) 195 else 245
+            if (criticalPulse) {
+                return GradientDrawable().apply {
+                    setColor(Color.argb(alpha, 92, 26, 20))
+                    setStroke(3, Color.parseColor("#E0523A"))
+                    cornerRadius = 20f
+                }
+            }
+            return GradientDrawable().apply {
+                setColor(Color.argb(alpha, Color.red(th.card), Color.green(th.card), Color.blue(th.card)))
+                setStroke(2, th.border)
+                cornerRadius = 20f
+            }
+        }
         if (criticalPulse) return GradientDrawable().apply { setColor(Color.argb(215, 78, 16, 20)); setStroke(4, Color.parseColor("#F85149")); cornerRadius = 32f }
         val alpha = if (hasCustomWallpaper) 175 else 210
         val topCol = Color.argb(alpha, (Color.red(th.card) * 4 + Color.red(accent)) / 5, (Color.green(th.card) * 4 + Color.green(accent)) / 5, (Color.blue(th.card) * 4 + Color.blue(accent)) / 5)
@@ -581,6 +625,7 @@ class MainActivity : AppCompatActivity() {
             val accent = parseColorSafe(b.colorHex, th.accent)
             if (b.type != "clock_weather") v.background = makeGlassBlockBg(accent)
         }
+        if (::viewPager.isInitialized) renderDots(viewPager.currentItem)
     }
 
     private fun fetchCustomWallpaper() {
