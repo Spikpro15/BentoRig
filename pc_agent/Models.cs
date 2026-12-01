@@ -51,6 +51,14 @@ public class AppConfig
     [JsonPropertyName("refreshMs")] public int RefreshMs { get; set; } = 500;
     [JsonPropertyName("theme")] public string Theme { get; set; } = "midnight";
     [JsonPropertyName("fontScale")] public double FontScale { get; set; } = 1.0;
+        [JsonPropertyName("micMuted")] public bool MicMuted { get; set; }
+    [JsonPropertyName("activeAudioDevice")] public string ActiveAudioDevice { get; set; } = "";
+    [JsonPropertyName("audioDevices")] public List<AudioOutputDevice> AudioDevices { get; set; } = new();
+    [JsonPropertyName("keyBlockerMode")] public string KeyBlockerMode { get; set; } = "off";
+    [JsonPropertyName("keyBlockerActive")] public bool KeyBlockerActive { get; set; }
+    [JsonPropertyName("shutdownRemainingSec")] public int ShutdownRemainingSec { get; set; }
+    [JsonPropertyName("shutdownAction")] public string ShutdownAction { get; set; } = "";
+    [JsonPropertyName("pcClipboardPreview")] public string PcClipboardPreview { get; set; } = "";
     [JsonPropertyName("standbyMode")] public string StandbyMode { get; set; } = "off";
     [JsonPropertyName("autoSwitchModes")] public bool AutoSwitchModes { get; set; } = false;
     [JsonPropertyName("gameDetectMode")] public string GameDetectMode { get; set; } = "auto";
@@ -212,6 +220,13 @@ public record MetricDefinition(
     [property: JsonPropertyName("unit")] string Unit,
     [property: JsonPropertyName("description")] string Description
 );
+
+public class AudioOutputDevice
+{
+    [JsonPropertyName("id")] public string Id { get; set; } = "";
+    [JsonPropertyName("name")] public string Name { get; set; } = "";
+    [JsonPropertyName("isDefault")] public bool IsDefault { get; set; }
+}
 
 public class WeatherSnapshot
 {

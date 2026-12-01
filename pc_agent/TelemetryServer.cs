@@ -15,6 +15,8 @@ public sealed class TelemetryServer : IDisposable
     private readonly AdbBridge _adb;
     private readonly ObsController _obs;
     private readonly GpuOverclockController _gpuOc;
+    private readonly KeyBlocker _keyBlocker;
+    private readonly SuperRemoteController _remote;
     private readonly string _apkPath;
     private readonly string _wallpaperPath;
     private readonly ConcurrentDictionary<Guid, WebSocket> _sockets = new();
@@ -24,7 +26,7 @@ public sealed class TelemetryServer : IDisposable
 
     public int WallpaperVersion => File.Exists(_wallpaperPath) ? Math.Max(1, _wallpaperVersion) : 0;
 
-    public TelemetryServer(int port, ConfigManager config, SessionAnalyzer sessions, MediaController media, AdbBridge adb, ObsController obs, GpuOverclockController gpuOc, string baseDir)
+    public TelemetryServer(int port, ConfigManager config, SessionAnalyzer sessions, MediaController media, AdbBridge adb, ObsController obs, GpuOverclockController gpuOc, KeyBlocker keyBlocker, SuperRemoteController remote, string baseDir)
     {
         _config = config;
         _sessions = sessions;
@@ -32,6 +34,8 @@ public sealed class TelemetryServer : IDisposable
         _adb = adb;
         _obs = obs;
         _gpuOc = gpuOc;
+        _keyBlocker = keyBlocker;
+        _remote = remote;
         _apkPath = Path.Combine(baseDir, "PCMonitor-Android.apk");
         _wallpaperPath = Path.Combine(baseDir, "wallpaper.img");
         if (File.Exists(_wallpaperPath)) _wallpaperVersion = 1;
@@ -340,6 +344,139 @@ public sealed class TelemetryServer : IDisposable
             res.StatusCode = 404; res.Close(); return;
         }
 
+        if (path == "/api/mic" && req.HttpMethod == "POST")
+        {
+            using var reader = new StreamReader(req.InputStream, req.ContentEncoding);
+            var body = await reader.ReadToEndAsync(ct);
+            bool muted;
+            try
+            {
+                using var doc = JsonDocument.Parse(body);
+                if (doc.RootElement.TryGetProperty("muted", out var m) && (m.ValueKind == JsonValueKind.True || m.ValueKind == JsonValueKind.False))
+                {
+                    muted = m.GetBoolean();
+                    AudioMixerController.SetMicMute(muted);
+                }
+                else muted = AudioMixerController.ToggleMicMute();
+            }
+            catch { muted = AudioMixerController.ToggleMicMute(); }
+            await WriteJsonAsync(res, JsonSerializer.Serialize(new { ok = true, muted }));
+            return;
+        }
+
+        if (path == "/api/audio-device" && req.HttpMethod == "POST")
+        {
+            using var reader = new StreamReader(req.InputStream, req.ContentEncoding);
+            var body = await reader.ReadToEndAsync(ct);
+            string active = "";
+            try
+            {
+                using var doc = JsonDocument.Parse(body);
+                string id = doc.RootElement.TryGetProperty("id", out var iv) ? iv.GetString() ?? "" : "";
+                if (string.IsNullOrEmpty(id) || id == "next") active = AudioMixerController.CycleOutputDevice();
+                else { AudioMixerController.SetDefaultOutputDevice(id); active = AudioMixerController.GetOutputDevices().ActiveName; }
+            }
+            catch { active = AudioMixerController.CycleOutputDevice(); }
+            await WriteJsonAsync(res, JsonSerializer.Serialize(new { ok = true, active }));
+            return;
+        }
+
+        if (path == "/api/keyblocker" && req.HttpMethod == "POST")
+        {
+            using var reader = new StreamReader(req.InputStream, req.ContentEncoding);
+            var body = await reader.ReadToEndAsync(ct);
+            try
+            {
+                using var doc = JsonDocument.Parse(body);
+                string? mode = doc.RootElement.TryGetProperty("mode", out var mv) ? mv.GetString() : null;
+                List<string>? keys = null;
+                if (doc.RootElement.TryGetProperty("keys", out var kv) && kv.ValueKind == JsonValueKind.Array)
+                    keys = kv.EnumerateArray().Select(e => e.GetString() ?? "").Where(s => !string.IsNullOrEmpty(s)).ToList();
+                if (mode == "cycle") _keyBlocker.CycleMode();
+                else _keyBlocker.SetConfig(mode, keys);
+            }
+            catch { _keyBlocker.CycleMode(); }
+            await WriteJsonAsync(res, JsonSerializer.Serialize(new { ok = true, mode = _keyBlocker.Mode, active = _keyBlocker.IsCurrentlyBlocking }));
+            return;
+        }
+
+        if (path == "/api/touchpad" && req.HttpMethod == "POST")
+        {
+            using var reader = new StreamReader(req.InputStream, req.ContentEncoding);
+            var body = await reader.ReadToEndAsync(ct);
+            try
+            {
+                using var doc = JsonDocument.Parse(body);
+                var r = doc.RootElement;
+                string act = r.TryGetProperty("action", out var av) ? av.GetString() ?? "move" : "move";
+                if (act == "move")
+                {
+                    int dx = r.TryGetProperty("dx", out var dxv) ? dxv.GetInt32() : 0;
+                    int dy = r.TryGetProperty("dy", out var dyv) ? dyv.GetInt32() : 0;
+                    SuperRemoteController.MoveMouse(dx, dy);
+                }
+                else if (act == "click")
+                {
+                    string btn = r.TryGetProperty("button", out var bv) ? bv.GetString() ?? "left" : "left";
+                    SuperRemoteController.Click(btn);
+                }
+                else if (act == "scroll")
+                {
+                    int delta = r.TryGetProperty("delta", out var dv) ? dv.GetInt32() : 0;
+                    SuperRemoteController.Scroll(delta);
+                }
+            }
+            catch { }
+            await WriteJsonAsync(res, "{\"ok\":true}");
+            return;
+        }
+
+        if (path == "/api/clipboard" && req.HttpMethod == "GET")
+        {
+            await WriteJsonAsync(res, JsonSerializer.Serialize(new { ok = true, text = SuperRemoteController.GetClipboardText() }));
+            return;
+        }
+
+        if (path == "/api/clipboard" && req.HttpMethod == "POST")
+        {
+            using var reader = new StreamReader(req.InputStream, req.ContentEncoding);
+            var body = await reader.ReadToEndAsync(ct);
+            bool ok = false;
+            try
+            {
+                using var doc = JsonDocument.Parse(body);
+                string txt = doc.RootElement.TryGetProperty("text", out var tv) ? tv.GetString() ?? "" : "";
+                ok = SuperRemoteController.SetClipboardText(txt);
+            }
+            catch { }
+            await WriteJsonAsync(res, JsonSerializer.Serialize(new { ok }));
+            return;
+        }
+
+        if (path == "/api/timer" && req.HttpMethod == "POST")
+        {
+            using var reader = new StreamReader(req.InputStream, req.ContentEncoding);
+            var body = await reader.ReadToEndAsync(ct);
+            try
+            {
+                using var doc = JsonDocument.Parse(body);
+                int mins = doc.RootElement.TryGetProperty("minutes", out var mv) ? mv.GetInt32() : 0;
+                string act = doc.RootElement.TryGetProperty("action", out var av) ? av.GetString() ?? "shutdown" : "shutdown";
+                _remote.SetPowerTimer(mins, act);
+            }
+            catch { _remote.SetPowerTimer(0, ""); }
+            var (rem, a) = _remote.GetTimerState();
+            await WriteJsonAsync(res, JsonSerializer.Serialize(new { ok = true, remainingSec = rem, action = a }));
+            return;
+        }
+
+        if (path == "/api/gameboost" && req.HttpMethod == "POST")
+        {
+            var summary = SuperRemoteController.RunGameBoost(_gpuOc, _keyBlocker);
+            await WriteJsonAsync(res, JsonSerializer.Serialize(new { ok = true, summary }));
+            return;
+        }
+
         if (path == "/api/config" && req.HttpMethod == "GET")
         {
             var cfg = _config.Current;
@@ -454,7 +591,7 @@ public sealed class TelemetryServer : IDisposable
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>PC Monitor USB v16 — BentoRig Studio + Pulse Deck</title>
+<title>PC Monitor USB v17 — BentoRig Arsenal + Супер-пульт</title>
 <style>
   * { box-sizing: border-box; }
   body { background:#090d14; color:#e6edf3; font-family:system-ui,-apple-system,sans-serif; margin:0; padding:22px; max-width:1060px; margin:auto; }
@@ -538,7 +675,7 @@ public sealed class TelemetryServer : IDisposable
 </style>
 </head>
 <body>
-  <h1>PC Monitor USB v16 — BentoRig Studio + Pulse Deck</h1>
+  <h1>PC Monitor USB v17 — BentoRig Arsenal + Супер-пульт</h1>
   <div class="sub">Наведи на любой блок в мини-телефоне: тяни мышкой на любую клетку, меняй размер (W± / H±), цвет и добавляй новые виджеты. На телефоне обновляется мгновенно.</div>
 
   <div class="topBar">

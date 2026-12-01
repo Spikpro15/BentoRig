@@ -25,18 +25,25 @@ static class Program
         using var obs = new ObsController(config);
         using var pingMon = new PingMonitor();
         var gpuOc = new GpuOverclockController();
-        using var server = new TelemetryServer(port, config, sessions, media, adb, obs, gpuOc, baseDir);
+        using var keyBlocker = new KeyBlocker();
+        using var superRemote = new SuperRemoteController();
+        using var server = new TelemetryServer(port, config, sessions, media, adb, obs, gpuOc, keyBlocker, superRemote, baseDir);
 
         fps.Start();
         adb.Start();
         weather.Start();
         obs.Start();
         pingMon.Start();
+        keyBlocker.Start();
         server.Start();
 
         var cts = new CancellationTokenSource();
         long lastAudioTick = 0;
         var cachedAudio = new List<AudioAppSession>();
+        var cachedOutputDevices = new List<AudioOutputDevice>();
+        string cachedActiveAudio = "";
+        bool cachedMicMuted = false;
+        string cachedClip = "";
         string lastAutoState = "idle";
         long lastActivityTick = Environment.TickCount64;
         var loopTask = Task.Run(async () =>
@@ -125,8 +132,21 @@ static class Program
                 {
                     lastAudioTick = nowTick;
                     try { cachedAudio = AudioMixerController.GetActiveSessions(); } catch { }
+                    try { cachedMicMuted = AudioMixerController.GetMicMuted(); } catch { }
+                    try { var (an, devs) = AudioMixerController.GetOutputDevices(); cachedActiveAudio = an; cachedOutputDevices = devs; } catch { }
+                    try { var c = SuperRemoteController.GetClipboardText(); cachedClip = c.Length > 90 ? c[..90] + "…" : c; } catch { }
                 }
                 payload.AudioSessions = cachedAudio;
+                payload.MicMuted = cachedMicMuted;
+                payload.ActiveAudioDevice = cachedActiveAudio;
+                payload.AudioDevices = cachedOutputDevices;
+                keyBlocker.IsGameRunning = payload.Fps is not null && !string.IsNullOrEmpty(payload.ActiveGame);
+                payload.KeyBlockerMode = keyBlocker.Mode;
+                payload.KeyBlockerActive = keyBlocker.IsCurrentlyBlocking;
+                var (remSec, tAct) = superRemote.GetTimerState();
+                payload.ShutdownRemainingSec = remSec;
+                payload.ShutdownAction = tAct;
+                payload.PcClipboardPreview = cachedClip;
                 payload.PingMs = pingMon.PingMs;
                 payload.JitterMs = pingMon.JitterMs;
                 payload.TopProcesses = pingMon.TopProcesses;
@@ -156,7 +176,7 @@ static class Program
         using var tray = new NotifyIcon
         {
             Icon = SystemIcons.Application,
-            Text = $"PC Monitor USB v9 Bento (порт {port})",
+            Text = $"BentoRig v17 (порт {port})",
             Visible = true
         };
 
@@ -204,7 +224,7 @@ static class Program
             Process.Start(new ProcessStartInfo($"http://127.0.0.1:{port}/") { UseShellExecute = true });
         };
 
-        tray.ShowBalloonTip(2500, "PC Monitor USB v9 Bento запущен",
+        tray.ShowBalloonTip(2500, "BentoRig v17 запущен",
             "Открой студию для полного кастома блоков, погоды и цветов.", ToolTipIcon.Info);
 
         Application.Run();

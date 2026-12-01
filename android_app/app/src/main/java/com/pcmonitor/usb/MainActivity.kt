@@ -23,6 +23,10 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
@@ -71,6 +75,13 @@ class MainActivity : AppCompatActivity() {
     private val ocUrl = "http://127.0.0.1:8765/api/oc"
     private val audioUrl = "http://127.0.0.1:8765/api/audio"
     private val killProcUrl = "http://127.0.0.1:8765/api/process/kill"
+    private val micUrl = "http://127.0.0.1:8765/api/mic"
+    private val audioDeviceUrl = "http://127.0.0.1:8765/api/audio-device"
+    private val keyBlockerUrl = "http://127.0.0.1:8765/api/keyblocker"
+    private val touchpadUrl = "http://127.0.0.1:8765/api/touchpad"
+    private val clipboardUrl = "http://127.0.0.1:8765/api/clipboard"
+    private val timerUrl = "http://127.0.0.1:8765/api/timer"
+    private val gameBoostUrl = "http://127.0.0.1:8765/api/gameboost"
 
     private val client = OkHttpClient.Builder()
         .readTimeout(0, TimeUnit.MILLISECONDS)
@@ -150,6 +161,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var page5ForecastRow: LinearLayout
     private lateinit var page6OcView: View
     private lateinit var page6MixerList: LinearLayout
+    private lateinit var btnP7Mic: TextView
+    private lateinit var btnP7AudioOut: TextView
+    private lateinit var btnP7KeyBlock: TextView
+    private lateinit var btnP7Boost: TextView
+    private lateinit var tvP7Timer: TextView
+    private lateinit var tvP7ClipPreview: TextView
+    private var lastTouchSendMs = 0L
 
     // Page 2 Detailed Graph Views
     private val detailSparks = mutableMapOf<String, SparklineView>()
@@ -449,13 +467,167 @@ class MainActivity : AppCompatActivity() {
         mixScroll.addView(page6MixerList); p6Right.addView(mixScroll)
         page6.addView(page6OcView); page6.addView(p6Right)
 
-        return listOf(page1BentoGrid, page2GraphsGrid, page3, page4, page5, page6)
+                // PAGE 7: Touchpad + Super Remote (Mic Mute, Audio Switch, Key Blocker, Game Boost, Timer, Clipboard)
+        val page7 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; setPadding(10, 6, 10, 6)
+        }
+        val p7Left = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.15f).apply { marginEnd = 10 }
+        }
+        val padArea = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { bottomMargin = 8 }
+            background = makeGlassBlockBg(Color.parseColor("#F06A2E"))
+        }
+        val padHint = TextView(this).apply {
+            text = "ТАЧПАД ПК\n1 палец — курсор · тап — ЛКМ"
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#6E7681"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        }
+        padArea.addView(padHint)
+        var downX = 0f; var downY = 0f; var lastX = 0f; var lastY = 0f; var movedDist = 0f
+        var accDx = 0f; var accDy = 0f
+        padArea.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    v.parent?.requestDisallowInterceptTouchEvent(true)
+                    downX = ev.x; downY = ev.y; lastX = ev.x; lastY = ev.y; movedDist = 0f; accDx = 0f; accDy = 0f
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    v.parent?.requestDisallowInterceptTouchEvent(true)
+                    val dx = (ev.x - lastX) * 1.9f
+                    val dy = (ev.y - lastY) * 1.9f
+                    lastX = ev.x; lastY = ev.y
+                    movedDist += abs(dx) + abs(dy)
+                    accDx += dx; accDy += dy
+                    val now = System.currentTimeMillis()
+                    if (now - lastTouchSendMs >= 28 && (abs(accDx) >= 1f || abs(accDy) >= 1f)) {
+                        lastTouchSendMs = now
+                        val sdx = accDx.roundToInt(); val sdy = accDy.roundToInt()
+                        accDx = 0f; accDy = 0f
+                        sendPost(touchpadUrl, JSONObject().put("action", "move").put("dx", sdx).put("dy", sdy))
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    v.parent?.requestDisallowInterceptTouchEvent(false)
+                    if (movedDist < 16f) {
+                        v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        sendPost(touchpadUrl, JSONObject().put("action", "click").put("button", "left"))
+                    }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> { v.parent?.requestDisallowInterceptTouchEvent(false); false }
+                else -> false
+            }
+        }
+        p7Left.addView(padArea)
+
+        val padBtnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 66)
+        }
+        fun makePadBtn(label: String, onTap: () -> Unit): TextView = TextView(this).apply {
+            text = label; gravity = Gravity.CENTER; setTextColor(Color.WHITE); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { setMargins(3, 0, 3, 0) }
+            background = makeGlassBlockBg(Color.parseColor("#38BDF8"))
+            setOnClickListener { it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); onTap() }
+        }
+        padBtnRow.addView(makePadBtn("ЛКМ") { sendPost(touchpadUrl, JSONObject().put("action", "click").put("button", "left")) })
+        padBtnRow.addView(makePadBtn("ПКМ") { sendPost(touchpadUrl, JSONObject().put("action", "click").put("button", "right")) })
+        padBtnRow.addView(makePadBtn("↑") { sendPost(touchpadUrl, JSONObject().put("action", "scroll").put("delta", 240)) })
+        padBtnRow.addView(makePadBtn("↓") { sendPost(touchpadUrl, JSONObject().put("action", "scroll").put("delta", -240)) })
+        p7Left.addView(padBtnRow)
+
+        val p7RightScroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.95f)
+        }
+        val p7Right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        fun makeCtrlTile(textInit: String, accentHex: String, onTap: () -> Unit): TextView = TextView(this).apply {
+            text = textInit; gravity = Gravity.CENTER_VERTICAL
+            setTextColor(Color.WHITE); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f); typeface = Typeface.DEFAULT_BOLD
+            setPadding(20, 14, 20, 14)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 8 }
+            background = makeGlassBlockBg(Color.parseColor(accentHex))
+            setOnClickListener { it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); onTap() }
+        }
+
+        btnP7Mic = makeCtrlTile("🎙 Микрофон: ВКЛ", "#22C55E") { sendPost(micUrl, JSONObject()) }
+        btnP7AudioOut = makeCtrlTile("🔊 Звук: переключить выход", "#38BDF8") { sendPost(audioDeviceUrl, JSONObject().put("id", "next")) }
+        btnP7KeyBlock = makeCtrlTile("⌨ Блок клавиш: ВЫКЛ", "#F06A2E") { sendPost(keyBlockerUrl, JSONObject().put("mode", "cycle")) }
+        btnP7Boost = makeCtrlTile("🚀 Перед игрой (RAM + Произв.)", "#A855F7") {
+            btnP7Boost.text = "🚀 Оптимизация..."
+            sendPost(gameBoostUrl, JSONObject())
+            mainHandler.postDelayed({ btnP7Boost.text = "🚀 Перед игрой (Готово ✓)" }, 900)
+        }
+        p7Right.addView(btnP7Mic); p7Right.addView(btnP7AudioOut); p7Right.addView(btnP7KeyBlock); p7Right.addView(btnP7Boost)
+
+        // Power Timer Row
+        tvP7Timer = TextView(this).apply {
+            text = "⏱ Таймер ПК: выкл"; setTextColor(Color.parseColor("#CBD5E1")); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setPadding(6, 4, 6, 4)
+        }
+        p7Right.addView(tvP7Timer)
+        val timerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 56).apply { bottomMargin = 8 }
+        }
+        timerRow.addView(makePadBtn("30м") { sendPost(timerUrl, JSONObject().put("minutes", 30).put("action", "shutdown")) })
+        timerRow.addView(makePadBtn("60м") { sendPost(timerUrl, JSONObject().put("minutes", 60).put("action", "shutdown")) })
+        timerRow.addView(makePadBtn("Сон 30м") { sendPost(timerUrl, JSONObject().put("minutes", 30).put("action", "sleep")) })
+        timerRow.addView(makePadBtn("Стоп") { sendPost(timerUrl, JSONObject().put("minutes", 0)) })
+        p7Right.addView(timerRow)
+
+        // Shared Clipboard Card
+        tvP7ClipPreview = TextView(this).apply {
+            text = "📋 Буфер ПК: пусто"; maxLines = 2; setTextColor(Color.parseColor("#94A3B8")); setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            setPadding(6, 2, 6, 4)
+        }
+        p7Right.addView(tvP7ClipPreview)
+        val clipRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 56)
+        }
+        clipRow.addView(makePadBtn("⬇ С ПК") {
+            client.newCall(Request.Builder().url(clipboardUrl).build()).enqueue(object : okhttp3.Callback {
+                override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {}
+                override fun onResponse(call: okhttp3.Call, response: Response) {
+                    response.use { res ->
+                        val body = res.body?.string() ?: return
+                        val txt = try { JSONObject(body).optString("text", "") } catch (_: Exception) { "" }
+                        if (txt.isNotEmpty()) mainHandler.post {
+                            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("BentoRig", txt))
+                            tvP7ClipPreview.text = "✓ Скопировано на телефон!"
+                        }
+                    }
+                }
+            })
+        })
+        clipRow.addView(makePadBtn("⬆ На ПК") {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val txt = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString() ?: ""
+            if (txt.isNotEmpty()) {
+                sendPost(clipboardUrl, JSONObject().put("text", txt))
+                tvP7ClipPreview.text = "✓ Отправлено в буфер ПК!"
+            }
+        })
+        p7Right.addView(clipRow)
+        p7RightScroll.addView(p7Right)
+        page7.addView(p7Left); page7.addView(p7RightScroll)
+
+        return listOf(page1BentoGrid, page2GraphsGrid, page3, page4, page5, page6, page7)
     }
 
     private fun renderDots(activeIdx: Int) {
         dotsContainer.removeAllViews()
         if (currentTheme == "pulse") {
-            val labels = listOf("Главная", "Графики", "Процессы", "Пульт", "Плеер", "Разгон")
+            val labels = listOf("Главная", "Графики", "Процессы", "Пульт", "Плеер", "Разгон", "Тачпад")
             for (i in labels.indices) {
                 val active = i == activeIdx
                 val pill = TextView(this).apply {
@@ -481,7 +653,7 @@ class MainActivity : AppCompatActivity() {
             }
             return
         }
-        for (i in 0 until 6) {
+        for (i in 0 until 7) {
             val active = i == activeIdx
             val dot = View(this).apply {
                 layoutParams = LinearLayout.LayoutParams(if (active) 28 else 10, 10).apply { setMargins(6, 0, 6, 0) }
@@ -942,6 +1114,37 @@ class MainActivity : AppCompatActivity() {
             row.addView(tvN); row.addView(sb); row.addView(tvP); row.addView(btnM)
             page6MixerList.addView(row)
         }
+        updatePage7(d)
+    }
+
+    private fun updatePage7(d: JSONObject) {
+        if (!::btnP7Mic.isInitialized) return
+        val micMuted = d.optBoolean("micMuted", false)
+        btnP7Mic.text = if (micMuted) "🔇 Микрофон: ВЫКЛ (МУТ)" else "🎙 Микрофон: ВКЛ"
+        btnP7Mic.background = makeGlassBlockBg(if (micMuted) Color.parseColor("#E0523A") else Color.parseColor("#22C55E"), micMuted)
+
+        val dev = d.optString("activeAudioDevice", "")
+        btnP7AudioOut.text = if (dev.isNotEmpty()) "🔊 ${dev.take(26)}" else "🔊 Выход звука (сменить)"
+
+        val kbMode = d.optString("keyBlockerMode", "off")
+        val kbAct = d.optBoolean("keyBlockerActive", false)
+        btnP7KeyBlock.text = when (kbMode) {
+            "auto_game" -> if (kbAct) "⌨ Блок клавиш: АКТИВЕН (игра)" else "⌨ Блок клавиш: АВТО В ИГРЕ"
+            "always" -> "⌨ Блок клавиш: ВСЕГДА ВКЛ"
+            else -> "⌨ Блок клавиш: ВЫКЛ"
+        }
+        btnP7KeyBlock.background = makeGlassBlockBg(Color.parseColor("#F06A2E"), kbAct)
+
+        val rem = d.optInt("shutdownRemainingSec", 0)
+        val tAct = d.optString("shutdownAction", "")
+        tvP7Timer.text = if (rem > 0) {
+            val m = rem / 60; val s = rem % 60
+            val lbl = if (tAct == "sleep") "Сон" else "Выкл"
+            "⏱ $lbl ПК через %02d:%02d".format(m, s)
+        } else "⏱ Таймер ПК: выкл"
+
+        val clip = d.optString("pcClipboardPreview", "")
+        if (clip.isNotEmpty()) tvP7ClipPreview.text = "📋 ПК: $clip"
     }
 
     private fun bindMetricBlock(v: View, b: BentoBlock, d: JSONObject, accent: Int) {
