@@ -127,7 +127,8 @@ public sealed class LauncherForm : Form
             Font = new Font("Segoe UI", 11f, FontStyle.Bold),
             ForeColor = TextPrimary,
             Location = new Point(16, 12),
-            Size = new Size(card.Width - 140, 26)
+            Size = new Size(card.Width - 140, 26),
+            UseMnemonic = false
         };
 
         var lnkGit = new LinkLabel
@@ -334,7 +335,7 @@ public sealed class LauncherForm : Form
             }
 
             _lblReleaseName.Text = string.IsNullOrWhiteSpace(relName) ? $"Релиз {_latestTag}" : relName;
-            _rtbChangelog.Text = string.IsNullOrWhiteSpace(body) ? "Описание релиза не заполнено." : body;
+            _rtbChangelog.Text = string.IsNullOrWhiteSpace(body) ? "Описание релиза не заполнено." : FormatChangelog(body);
 
             bool installed = !string.IsNullOrEmpty(FindAgentExe());
             bool hasUpdate = !installed || (!string.IsNullOrEmpty(_latestTag) && !_latestTag.Equals(_installedVersion, StringComparison.OrdinalIgnoreCase));
@@ -457,12 +458,25 @@ public sealed class LauncherForm : Form
             if (Directory.Exists(tempExtract)) Directory.Delete(tempExtract, true);
             ZipFile.ExtractToDirectory(tempZip, tempExtract, true);
 
-            // Detect if archive wraps everything inside one top-level folder
-            string sourceDir = tempExtract;
+            // Detect PCMonitorAgent.exe (and auto-unwrap nested ZIP if uploaded straight from GitHub Actions Artifacts)
             var exeInside = Directory.GetFiles(tempExtract, "PCMonitorAgent.exe", SearchOption.AllDirectories).FirstOrDefault();
-            if (!string.IsNullOrEmpty(exeInside))
-                sourceDir = Path.GetDirectoryName(exeInside)!;
+            if (string.IsNullOrEmpty(exeInside))
+            {
+                var nestedZip = Directory.GetFiles(tempExtract, "*.zip", SearchOption.AllDirectories).FirstOrDefault();
+                if (!string.IsNullOrEmpty(nestedZip))
+                {
+                    string nestedDir = Path.Combine(tempExtract, "_nested");
+                    ZipFile.ExtractToDirectory(nestedZip, nestedDir, true);
+                    exeInside = Directory.GetFiles(nestedDir, "PCMonitorAgent.exe", SearchOption.AllDirectories).FirstOrDefault();
+                }
+            }
 
+            if (string.IsNullOrEmpty(exeInside))
+            {
+                throw new InvalidOperationException("Внутри архива не найден PCMonitorAgent.exe — проверь файл в GitHub Release.");
+            }
+
+            string sourceDir = Path.GetDirectoryName(exeInside)!;
             CopyPreservingUserFiles(sourceDir, _appDir);
             File.WriteAllText(_versionFile, _latestTag);
 
@@ -584,6 +598,25 @@ public sealed class LauncherForm : Form
     {
         ratio = Math.Clamp(ratio, 0.0, 1.0);
         _progressFill.Width = (int)Math.Round(_progressTrack.Width * ratio);
+    }
+
+    private static string FormatChangelog(string md)
+    {
+        var lines = md.Replace("\r\n", "\n").Split('\n');
+        var clean = new List<string>(lines.Length);
+        foreach (var raw in lines)
+        {
+            var l = raw.TrimEnd();
+            if (l == "---") { clean.Add("────────────────────────────────────"); continue; }
+            l = l.Replace("**", "").Replace("`", "");
+            if (l.StartsWith("### ")) l = l[4..];
+            else if (l.StartsWith("## ")) l = l[3..];
+            else if (l.StartsWith("# ")) l = l[2..];
+            else if (l.StartsWith("- ")) l = "• " + l[2..];
+            else if (l.StartsWith("  - ")) l = "    ◦ " + l[4..];
+            clean.Add(l);
+        }
+        return string.Join(Environment.NewLine, clean);
     }
 
     private static void OpenShell(string target)
