@@ -51,18 +51,7 @@ public class AppConfig
     [JsonPropertyName("refreshMs")] public int RefreshMs { get; set; } = 500;
     [JsonPropertyName("theme")] public string Theme { get; set; } = "midnight";
     [JsonPropertyName("fontScale")] public double FontScale { get; set; } = 1.0;
-        [JsonPropertyName("peripheralBatteries")] public List<PeripheralBatteryItem> PeripheralBatteries { get; set; } = new();
-    [JsonPropertyName("overlayEnabled")] public bool OverlayEnabled { get; set; }
-    [JsonPropertyName("lanDeckUrl")] public string LanDeckUrl { get; set; } = "";
-    [JsonPropertyName("micMuted")] public bool MicMuted { get; set; }
-    [JsonPropertyName("activeAudioDevice")] public string ActiveAudioDevice { get; set; } = "";
-    [JsonPropertyName("audioDevices")] public List<AudioOutputDevice> AudioDevices { get; set; } = new();
-    [JsonPropertyName("keyBlockerMode")] public string KeyBlockerMode { get; set; } = "off";
-    [JsonPropertyName("keyBlockerActive")] public bool KeyBlockerActive { get; set; }
-    [JsonPropertyName("shutdownRemainingSec")] public int ShutdownRemainingSec { get; set; }
-    [JsonPropertyName("shutdownAction")] public string ShutdownAction { get; set; } = "";
-    [JsonPropertyName("pcClipboardPreview")] public string PcClipboardPreview { get; set; } = "";
-    [JsonPropertyName("standbyMode")] public string StandbyMode { get; set; } = "off";
+        [JsonPropertyName("standbyMode")] public string StandbyMode { get; set; } = "off";
     [JsonPropertyName("autoSwitchModes")] public bool AutoSwitchModes { get; set; } = false;
     [JsonPropertyName("gameDetectMode")] public string GameDetectMode { get; set; } = "auto";
     [JsonPropertyName("gameWhitelist")] public List<string> GameWhitelist { get; set; } = new()
@@ -312,6 +301,17 @@ public class TelemetryPayload
 
     [JsonPropertyName("pcApkAvailable")] public bool PcApkAvailable { get; set; }
     [JsonPropertyName("wallpaperVersion")] public int WallpaperVersion { get; set; }
+    [JsonPropertyName("peripheralBatteries")] public List<PeripheralBatteryItem> PeripheralBatteries { get; set; } = new();
+    [JsonPropertyName("overlayEnabled")] public bool OverlayEnabled { get; set; }
+    [JsonPropertyName("lanDeckUrl")] public string LanDeckUrl { get; set; } = "";
+    [JsonPropertyName("micMuted")] public bool MicMuted { get; set; }
+    [JsonPropertyName("activeAudioDevice")] public string ActiveAudioDevice { get; set; } = "";
+    [JsonPropertyName("audioDevices")] public List<AudioOutputDevice> AudioDevices { get; set; } = new();
+    [JsonPropertyName("keyBlockerMode")] public string KeyBlockerMode { get; set; } = "off";
+    [JsonPropertyName("keyBlockerActive")] public bool KeyBlockerActive { get; set; }
+    [JsonPropertyName("shutdownRemainingSec")] public int ShutdownRemainingSec { get; set; }
+    [JsonPropertyName("shutdownAction")] public string ShutdownAction { get; set; } = "";
+    [JsonPropertyName("pcClipboardPreview")] public string PcClipboardPreview { get; set; } = "";
     [JsonPropertyName("standbyMode")] public string StandbyMode { get; set; } = "off";
     [JsonPropertyName("autoSwitchModes")] public bool AutoSwitchModes { get; set; } = false;
     [JsonPropertyName("gameDetectMode")] public string GameDetectMode { get; set; } = "auto";
