@@ -27,7 +27,9 @@ static class Program
         var gpuOc = new GpuOverclockController();
         using var keyBlocker = new KeyBlocker();
         using var superRemote = new SuperRemoteController();
-        using var server = new TelemetryServer(port, config, sessions, media, adb, obs, gpuOc, keyBlocker, superRemote, baseDir);
+        using var btBattery = new BluetoothBatteryReader();
+        using var overlay = new OverlayWindow();
+        using var server = new TelemetryServer(port, config, sessions, media, adb, obs, gpuOc, keyBlocker, superRemote, overlay, baseDir);
 
         fps.Start();
         adb.Start();
@@ -35,6 +37,7 @@ static class Program
         obs.Start();
         pingMon.Start();
         keyBlocker.Start();
+        btBattery.Start();
         server.Start();
 
         var cts = new CancellationTokenSource();
@@ -147,6 +150,10 @@ static class Program
                 payload.ShutdownRemainingSec = remSec;
                 payload.ShutdownAction = tAct;
                 payload.PcClipboardPreview = cachedClip;
+                payload.PeripheralBatteries = btBattery.Current;
+                payload.OverlayEnabled = overlay.IsEnabled;
+                payload.LanDeckUrl = server.LanDeckUrl;
+                try { overlay.UpdateTelemetry(payload); } catch { }
                 payload.PingMs = pingMon.PingMs;
                 payload.JitterMs = pingMon.JitterMs;
                 payload.TopProcesses = pingMon.TopProcesses;
@@ -176,7 +183,7 @@ static class Program
         using var tray = new NotifyIcon
         {
             Icon = SystemIcons.Application,
-            Text = $"BentoRig v17 (порт {port})",
+            Text = $"BentoRig v18 (порт {port})",
             Visible = true
         };
 
@@ -195,6 +202,14 @@ static class Program
         {
             Process.Start(new ProcessStartInfo(sessions.ReportsDir) { UseShellExecute = true });
         });
+
+        var overlayItem = new ToolStripMenuItem("Игровой оверлей на мониторе")
+        {
+            CheckOnClick = true,
+            Checked = false
+        };
+        overlayItem.Click += (_, _) => overlay.SetEnabled(overlayItem.Checked);
+        menu.Items.Add(overlayItem);
 
         var autoItem = new ToolStripMenuItem("Автозапуск с Windows")
         {
@@ -224,7 +239,7 @@ static class Program
             Process.Start(new ProcessStartInfo($"http://127.0.0.1:{port}/") { UseShellExecute = true });
         };
 
-        tray.ShowBalloonTip(2500, "BentoRig v17 запущен",
+        tray.ShowBalloonTip(2500, "BentoRig v18 запущен",
             "Открой студию для полного кастома блоков, погоды и цветов.", ToolTipIcon.Info);
 
         Application.Run();

@@ -82,6 +82,7 @@ class MainActivity : AppCompatActivity() {
     private val clipboardUrl = "http://127.0.0.1:8765/api/clipboard"
     private val timerUrl = "http://127.0.0.1:8765/api/timer"
     private val gameBoostUrl = "http://127.0.0.1:8765/api/gameboost"
+    private val overlayUrl = "http://127.0.0.1:8765/api/overlay"
 
     private val client = OkHttpClient.Builder()
         .readTimeout(0, TimeUnit.MILLISECONDS)
@@ -165,6 +166,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnP7AudioOut: TextView
     private lateinit var btnP7KeyBlock: TextView
     private lateinit var btnP7Boost: TextView
+    private lateinit var btnP7Overlay: TextView
+    private lateinit var tvP7Peripherals: TextView
     private lateinit var tvP7Timer: TextView
     private lateinit var tvP7ClipPreview: TextView
     private var lastTouchSendMs = 0L
@@ -565,7 +568,12 @@ class MainActivity : AppCompatActivity() {
             sendPost(gameBoostUrl, JSONObject())
             mainHandler.postDelayed({ btnP7Boost.text = "🚀 Перед игрой (Готово ✓)" }, 900)
         }
-        p7Right.addView(btnP7Mic); p7Right.addView(btnP7AudioOut); p7Right.addView(btnP7KeyBlock); p7Right.addView(btnP7Boost)
+        btnP7Overlay = makeCtrlTile("🖥 Оверлей ПК: ВЫКЛ", "#38BDF8") { sendPost(overlayUrl, JSONObject()) }
+        tvP7Peripherals = TextView(this).apply {
+            text = "🔋 Периферия BT: не обнаружено"; setTextColor(Color.parseColor("#CBD5E1")); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setPadding(6, 2, 6, 6)
+        }
+        p7Right.addView(btnP7Mic); p7Right.addView(btnP7AudioOut); p7Right.addView(btnP7KeyBlock); p7Right.addView(btnP7Overlay); p7Right.addView(btnP7Boost); p7Right.addView(tvP7Peripherals)
 
         // Power Timer Row
         tvP7Timer = TextView(this).apply {
@@ -1143,6 +1151,21 @@ class MainActivity : AppCompatActivity() {
             "⏱ $lbl ПК через %02d:%02d".format(m, s)
         } else "⏱ Таймер ПК: выкл"
 
+        val ovOn = d.optBoolean("overlayEnabled", false)
+        btnP7Overlay.text = if (ovOn) "🖥 Оверлей ПК: ВКЛ" else "🖥 Оверлей ПК: ВЫКЛ"
+        btnP7Overlay.background = makeGlassBlockBg(if (ovOn) Color.parseColor("#F06A2E") else Color.parseColor("#38BDF8"), ovOn)
+
+        val btArr = d.optJSONArray("peripheralBatteries")
+        if (btArr != null && btArr.length() > 0) {
+            val sb = StringBuilder("🔋 ")
+            for (i in 0 until btArr.length()) {
+                val it = btArr.optJSONObject(i) ?: continue
+                if (i > 0) sb.append(" · ")
+                sb.append("${it.optString("icon", "🔋")} ${it.optString("name", "").take(12)} ${it.optInt("percent", 0)}%")
+            }
+            tvP7Peripherals.text = sb.toString()
+        } else tvP7Peripherals.text = "🔋 Периферия BT: не подключена"
+
         val clip = d.optString("pcClipboardPreview", "")
         if (clip.isNotEmpty()) tvP7ClipPreview.text = "📋 ПК: $clip"
     }
@@ -1199,6 +1222,17 @@ class MainActivity : AppCompatActivity() {
             "cpu_clock" -> { optD(d, "cpuClock")?.let { valStr = it.roundToInt().toString(); unit = "МГц"; norm = (it/5000).toFloat() }; lbl = "CPU CLK" }
             "gpu_clock" -> { optD(d, "gpuClock")?.let { valStr = it.roundToInt().toString(); unit = "МГц"; norm = (it/3000).toFloat() }; lbl = "GPU CLK" }
             "obs_live" -> { lbl = "OBS"; val live = d.optBoolean("obsStreaming", false); valStr = if (live) "LIVE" else if (d.optBoolean("obsConnected", false)) "READY" else "OFF"; sub = d.optString("obsStreamTime", ""); critical = live }
+            "peripherals" -> {
+                lbl = "BT ЗАРЯД"
+                val bt = d.optJSONArray("peripheralBatteries")
+                if (bt != null && bt.length() > 0) {
+                    val f = bt.optJSONObject(0)
+                    val pct = f?.optInt("percent", 0) ?: 0
+                    valStr = pct.toString(); unit = "%"; norm = pct / 100f
+                    sub = "${f?.optString("icon", "🔋")} ${f?.optString("name", "")}"
+                    critical = pct in 1..15
+                } else { valStr = "--"; sub = "Нет BT устройств" }
+            }
             "top_procs" -> { lbl = "ТОП ОЗУ"; val a = d.optJSONArray("topProcesses"); if (a != null && a.length() > 0) { valStr = a.optJSONObject(0)?.optString("name", "--") ?: "--"; sub = "${String.format("%.1f", a.optJSONObject(0)?.optDouble("ramGb") ?: 0.0)} ГБ" } }
         }
         tvLbl.text = lbl; tvLbl.setTextColor(accent); tvVal.text = valStr; tvUnit.text = unit; tvSub.text = sub

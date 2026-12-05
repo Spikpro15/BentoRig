@@ -51,7 +51,10 @@ public class AppConfig
     [JsonPropertyName("refreshMs")] public int RefreshMs { get; set; } = 500;
     [JsonPropertyName("theme")] public string Theme { get; set; } = "midnight";
     [JsonPropertyName("fontScale")] public double FontScale { get; set; } = 1.0;
-        [JsonPropertyName("micMuted")] public bool MicMuted { get; set; }
+        [JsonPropertyName("peripheralBatteries")] public List<PeripheralBatteryItem> PeripheralBatteries { get; set; } = new();
+    [JsonPropertyName("overlayEnabled")] public bool OverlayEnabled { get; set; }
+    [JsonPropertyName("lanDeckUrl")] public string LanDeckUrl { get; set; } = "";
+    [JsonPropertyName("micMuted")] public bool MicMuted { get; set; }
     [JsonPropertyName("activeAudioDevice")] public string ActiveAudioDevice { get; set; } = "";
     [JsonPropertyName("audioDevices")] public List<AudioOutputDevice> AudioDevices { get; set; } = new();
     [JsonPropertyName("keyBlockerMode")] public string KeyBlockerMode { get; set; } = "off";
@@ -210,7 +213,8 @@ public class AppConfig
         new("gpu_hotspot", "GPU Hotspot", "°C", "Температура самой горячей точки чипа GPU"),
         new("ssd_temp", "Темп. SSD", "°C", "Температура системного NVMe/SSD накопителя"),
         new("ping", "Пинг / Jitter", "мс", "Задержка интернета и джиттер в реальном времени"),
-        new("top_procs", "Топ процессов", "ГБ", "Топ-3 процесса по потреблению ОЗУ")
+        new("top_procs", "Топ процессов", "ГБ", "Топ-3 процесса по потреблению ОЗУ"),
+        new("peripherals", "🔋 Периферия BT", "%", "Заряд беспроводной мыши, наушников или геймпада")
     };
 }
 
@@ -220,6 +224,13 @@ public record MetricDefinition(
     [property: JsonPropertyName("unit")] string Unit,
     [property: JsonPropertyName("description")] string Description
 );
+
+public class PeripheralBatteryItem
+{
+    [JsonPropertyName("name")] public string Name { get; set; } = "";
+    [JsonPropertyName("percent")] public int Percent { get; set; }
+    [JsonPropertyName("icon")] public string Icon { get; set; } = "🔋";
+}
 
 public class AudioOutputDevice
 {

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
@@ -17,6 +18,9 @@ public sealed class TelemetryServer : IDisposable
     private readonly GpuOverclockController _gpuOc;
     private readonly KeyBlocker _keyBlocker;
     private readonly SuperRemoteController _remote;
+    private readonly OverlayWindow _overlay;
+    private readonly int _port;
+    public string LanDeckUrl { get; }
     private readonly string _apkPath;
     private readonly string _wallpaperPath;
     private readonly ConcurrentDictionary<Guid, WebSocket> _sockets = new();
@@ -26,7 +30,7 @@ public sealed class TelemetryServer : IDisposable
 
     public int WallpaperVersion => File.Exists(_wallpaperPath) ? Math.Max(1, _wallpaperVersion) : 0;
 
-    public TelemetryServer(int port, ConfigManager config, SessionAnalyzer sessions, MediaController media, AdbBridge adb, ObsController obs, GpuOverclockController gpuOc, KeyBlocker keyBlocker, SuperRemoteController remote, string baseDir)
+    public TelemetryServer(int port, ConfigManager config, SessionAnalyzer sessions, MediaController media, AdbBridge adb, ObsController obs, GpuOverclockController gpuOc, KeyBlocker keyBlocker, SuperRemoteController remote, OverlayWindow overlay, string baseDir)
     {
         _config = config;
         _sessions = sessions;
@@ -36,15 +40,36 @@ public sealed class TelemetryServer : IDisposable
         _gpuOc = gpuOc;
         _keyBlocker = keyBlocker;
         _remote = remote;
+        _overlay = overlay;
+        _port = port;
+        LanDeckUrl = $"http://{GetLocalLanIp()}:{port}/deck";
         _apkPath = Path.Combine(baseDir, "PCMonitor-Android.apk");
         _wallpaperPath = Path.Combine(baseDir, "wallpaper.img");
         if (File.Exists(_wallpaperPath)) _wallpaperVersion = 1;
-        _listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+        _listener.Prefixes.Add($"http://+:{port}/");
+    }
+
+    private static string GetLocalLanIp()
+    {
+        try
+        {
+            using var s = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, 0);
+            s.Connect("8.8.8.8", 65530);
+            if (s.LocalEndPoint is IPEndPoint ep) return ep.Address.ToString();
+        }
+        catch { }
+        return "127.0.0.1";
     }
 
     public void Start()
     {
-        _listener.Start();
+        try { _listener.Start(); }
+        catch
+        {
+            _listener.Prefixes.Clear();
+            _listener.Prefixes.Add($"http://127.0.0.1:{_port}/");
+            _listener.Start();
+        }
         Task.Run(() => AcceptLoop(_cts.Token));
     }
 
@@ -344,6 +369,32 @@ public sealed class TelemetryServer : IDisposable
             res.StatusCode = 404; res.Close(); return;
         }
 
+        if (path == "/api/overlay" && req.HttpMethod == "POST")
+        {
+            using var reader = new StreamReader(req.InputStream, req.ContentEncoding);
+            var body = await reader.ReadToEndAsync(ct);
+            bool nextState = !_overlay.IsEnabled;
+            try
+            {
+                using var doc = JsonDocument.Parse(body);
+                if (doc.RootElement.TryGetProperty("enabled", out var ev) && (ev.ValueKind == JsonValueKind.True || ev.ValueKind == JsonValueKind.False))
+                    nextState = ev.GetBoolean();
+            }
+            catch { }
+            _overlay.SetEnabled(nextState);
+            await WriteJsonAsync(res, JsonSerializer.Serialize(new { ok = true, enabled = nextState }));
+            return;
+        }
+
+        if (path == "/deck" && req.HttpMethod == "GET")
+        {
+            res.ContentType = "text/html; charset=utf-8";
+            var deckBytes = Encoding.UTF8.GetBytes(MobileDeckHtml);
+            await res.OutputStream.WriteAsync(deckBytes, ct);
+            res.Close();
+            return;
+        }
+
         if (path == "/api/mic" && req.HttpMethod == "POST")
         {
             using var reader = new StreamReader(req.InputStream, req.ContentEncoding);
@@ -591,7 +642,7 @@ public sealed class TelemetryServer : IDisposable
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>PC Monitor USB v17 — BentoRig Arsenal + Супер-пульт</title>
+<title>PC Monitor USB v18 — BentoRig Pro Deck (Overlay + BT + iPhone)</title>
 <style>
   * { box-sizing: border-box; }
   body { background:#090d14; color:#e6edf3; font-family:system-ui,-apple-system,sans-serif; margin:0; padding:22px; max-width:1060px; margin:auto; }
@@ -675,7 +726,7 @@ public sealed class TelemetryServer : IDisposable
 </style>
 </head>
 <body>
-  <h1>PC Monitor USB v17 — BentoRig Arsenal + Супер-пульт</h1>
+  <h1>PC Monitor USB v18 — BentoRig Pro Deck (Overlay + BT + iPhone)</h1>
   <div class="sub">Наведи на любой блок в мини-телефоне: тяни мышкой на любую клетку, меняй размер (W± / H±), цвет и добавляй новые виджеты. На телефоне обновляется мгновенно.</div>
 
   <div class="topBar">
@@ -736,6 +787,8 @@ public sealed class TelemetryServer : IDisposable
     <button class="btn" id="th_amoled" onclick="setTheme('amoled')">AMOLED</button>
     <button class="btn" id="th_spide" onclick="setTheme('spide')">Тёплая Spide</button>
     <button class="btn" id="th_cyber" onclick="setTheme('cyber')">Киберпанк</button>
+    <button class="btn" id="btnOverlayToggle" onclick="toggleOverlay()" style="border-color:#F06A2E">🖥 Оверлей ПК: Выкл</button>
+    <button class="btn" onclick="openQrDeck()" style="border-color:#38BDF8">📱 iPhone / QR-Дека</button>
     <button class="btn" id="th_pulse" onclick="setTheme('pulse')" style="border-color:#F06A2E">🟠 Пульс-Дека</button>
     <div style="margin-left:auto;display:flex;align-items:center;gap:8px">
       <strong>Шрифт:</strong>
@@ -1252,6 +1305,19 @@ function updateValues() {
 }
 
 async function saveWeatherCity() { await saveConfig(); setTimeout(poll, 1200); }
+let lastLanDeckUrl = location.origin + '/deck';
+function toggleOverlay() {
+  fetch('/api/overlay', { method:'POST', body:'{}' }).then(r=>r.json()).then(d => {
+    const b = document.getElementById('btnOverlayToggle');
+    if (b) b.textContent = d.enabled ? '🖥 Оверлей ПК: ВКЛ' : '🖥 Оверлей ПК: Выкл';
+  });
+}
+function openQrDeck() {
+  const url = lastLanDeckUrl || (location.origin + '/deck');
+  const qr = 'https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=' + encodeURIComponent(url);
+  const w = window.open('', '_blank', 'width=360,height=430');
+  if (w) w.document.write('<html><body style="background:#0E0E10;color:#F5F5F7;font-family:Segoe UI,sans-serif;text-align:center;padding:20px"><h3>📱 BentoRig для iPhone / iPad</h3><p style="font-size:13px;color:#9CA3AF">Отсканируй камерой (в одной Wi-Fi сети с ПК):</p><img src="'+qr+'" style="border-radius:12px;border:4px solid #fff;margin:8px 0"><p style="font-size:13px;word-break:break-all;color:#F06A2E">'+url+'</p><a href="'+url+'" target="_blank" style="display:inline-block;margin-top:8px;padding:8px 16px;background:#F06A2E;color:#fff;border-radius:8px;text-decoration:none">Открыть веб-деку</a></body></html>');
+}
 function syncThemePreview() {
   const pf = document.querySelector('.phoneFrame');
   if (pf) pf.classList.toggle('theme-pulse', theme === 'pulse');
@@ -1341,6 +1407,113 @@ async function pollSession() {
 }
 async function poll() { try { const r = await fetch('/api/metrics'); latestData = await r.json(); updateValues(); } catch {} }
 init();
+</script>
+</body>
+</html>
+""";
+
+    private const string MobileDeckHtml = """
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"/>
+<title>BentoRig Deck</title>
+<style>
+  * { box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; }
+  body { background:#0E0E10; color:#F5F5F7; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; padding:12px; }
+  .top { display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; font-size:12px; color:#9CA3AF; }
+  .dot { width:8px; height:8px; border-radius:50%; background:#22C55E; display:inline-block; margin-right:6px; }
+  .grid { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; margin-bottom:10px; }
+  .card { background:#161619; border:1px solid #2A2A30; border-radius:14px; padding:12px; }
+  .card.wide { grid-column:span 2; }
+  .lbl { font-size:11px; text-transform:uppercase; color:#9CA3AF; letter-spacing:0.6px; }
+  .val { font-size:30px; font-weight:700; margin-top:4px; }
+  .sub { font-size:12px; color:#9CA3AF; margin-top:2px; }
+  .amber { color:#F06A2E; }
+  .btn { width:100%; background:#1E1E24; border:1px solid #2E2E36; color:#F5F5F7; padding:12px 10px; border-radius:12px; font-size:13px; font-weight:600; cursor:pointer; }
+  .btn:active { transform:scale(0.97); }
+  .btn.red { background:#4E1A14; border-color:#E0523A; color:#FFB4A8; }
+  .btn.amberBtn { border-color:#F06A2E; color:#FF9A6C; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
+  .row .btn { flex:1; min-width:90px; }
+  .scene { background:#1A1A20; border:1px solid #2C2C34; color:#D1D5DB; padding:8px 12px; border-radius:10px; font-size:12px; }
+  .scene.active { background:#2A1A14; border-color:#F06A2E; color:#FF9A6C; font-weight:700; }
+</style>
+</head>
+<body>
+  <div class="top">
+    <div><span class="dot" id="stDot"></span><span id="pcName">BentoRig Deck</span></div>
+    <div id="btBar"></div>
+  </div>
+  <div class="grid">
+    <div class="card"><div class="lbl">FPS</div><div class="val amber" id="fps">--</div><div class="sub" id="fpsSub">Ожидание игры</div></div>
+    <div class="card"><div class="lbl">GPU / CPU</div><div class="val" id="gpu">--%</div><div class="sub" id="cpuSub">CPU --</div></div>
+    <div class="card"><div class="lbl">RAM / PING</div><div class="val" id="ram">--</div><div class="sub" id="pingSub">Ping --</div></div>
+    <div class="card"><div class="lbl">Медиа</div><div class="sub" id="track" style="color:#F5F5F7;font-weight:600;margin-top:4px">--</div>
+      <div class="row"><button class="btn" onclick="post('/api/media',{action:'prev'})">⏮</button><button class="btn" onclick="post('/api/media',{action:'play_pause'})">⏯</button><button class="btn" onclick="post('/api/media',{action:'next'})">⏭</button></div>
+    </div>
+    <div class="card wide">
+      <div class="lbl">Супер-пульт ПК</div>
+      <div class="row">
+        <button class="btn" id="micBtn" onclick="post('/api/mic',{})">🎙 Микрофон</button>
+        <button class="btn" id="audBtn" onclick="post('/api/audio-device',{id:'next'})">🔊 Выход</button>
+      </div>
+      <div class="row">
+        <button class="btn" id="kbBtn" onclick="post('/api/keyblocker',{mode:'cycle'})">⌨ Блок клавиш</button>
+        <button class="btn" id="ovBtn" onclick="post('/api/overlay',{})">🖥 Оверлей</button>
+      </div>
+      <div class="row">
+        <button class="btn amberBtn" onclick="post('/api/gameboost',{})">🚀 Перед игрой</button>
+        <button class="btn" onclick="post('/api/macro',{hotkey:'sys:snip'})">✂ Скрин</button>
+      </div>
+    </div>
+    <div class="card wide" id="obsCard" style="display:none">
+      <div class="lbl" id="obsLbl">OBS Studio</div>
+      <div class="row">
+        <button class="btn" id="obsStream" onclick="post('/api/obs',{action:'toggle_stream'})">🔴 Эфир</button>
+        <button class="btn" id="obsRec" onclick="post('/api/obs',{action:'toggle_record'})">⏺ Запись</button>
+      </div>
+      <div class="row" id="obsScenes"></div>
+    </div>
+  </div>
+<script>
+function post(u,b){ fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}); }
+function connect(){
+  const proto = location.protocol==='https:'?'wss':'ws';
+  const ws = new WebSocket(proto+'://'+location.host+'/ws');
+  ws.onopen = ()=> document.getElementById('stDot').style.background='#22C55E';
+  ws.onclose = ()=> { document.getElementById('stDot').style.background='#EF4444'; setTimeout(connect,2000); };
+  ws.onmessage = e => {
+    const d = JSON.parse(e.data);
+    document.getElementById('pcName').textContent = (d.pcName||'PC') + ' · BentoRig';
+    document.getElementById('fps').textContent = d.fps!=null ? d.fps : '--';
+    document.getElementById('fpsSub').textContent = d.fps1Low!=null ? ('1% low: '+d.fps1Low+' · '+(d.activeGame||'')) : 'Рабочий стол';
+    document.getElementById('gpu').textContent = (d.gpuLoad!=null?Math.round(d.gpuLoad)+'%':'--') + ' ' + (d.gpuTemp!=null?Math.round(d.gpuTemp)+'°':'');
+    document.getElementById('cpuSub').textContent = 'CPU ' + (d.cpuLoad!=null?Math.round(d.cpuLoad)+'%':'--') + ' · ' + (d.cpuTemp!=null?Math.round(d.cpuTemp)+'°C':'');
+    document.getElementById('ram').textContent = d.ramUsedGb!=null ? d.ramUsedGb.toFixed(1)+' ГБ' : '--';
+    document.getElementById('pingSub').textContent = d.pingMs!=null ? ('Ping '+d.pingMs+' мс') : '';
+    document.getElementById('track').textContent = d.mediaTitle || 'Ничего не играет';
+    const mic = document.getElementById('micBtn');
+    mic.textContent = d.micMuted ? '🔇 Мик: ВЫКЛ' : '🎙 Мик: ВКЛ';
+    mic.className = d.micMuted ? 'btn red' : 'btn';
+    document.getElementById('audBtn').textContent = '🔊 ' + ((d.activeAudioDevice||'Выход').slice(0,16));
+    document.getElementById('kbBtn').textContent = '⌨ Блок: ' + (d.keyBlockerMode||'off');
+    document.getElementById('ovBtn').textContent = d.overlayEnabled ? '🖥 Оверлей: ВКЛ' : '🖥 Оверлей: Выкл';
+    if (d.peripheralBatteries && d.peripheralBatteries.length) {
+      document.getElementById('btBar').textContent = d.peripheralBatteries.map(b=>b.icon+' '+b.percent+'%').join('  ');
+    }
+    const oc = document.getElementById('obsCard');
+    if (d.obsConnected) {
+      oc.style.display='block';
+      document.getElementById('obsStream').className = d.obsStreaming ? 'btn red' : 'btn';
+      document.getElementById('obsRec').className = d.obsRecording ? 'btn red' : 'btn';
+      const sc = document.getElementById('obsScenes');
+      sc.innerHTML = (d.obsScenes||[]).map(s=>'<button class="scene '+(s===d.obsCurrentScene?'active':'')+'" onclick="post(\'/api/obs\',{action:\'set_scene\',sceneName:\''+s.replace(/'/g,"\\'")+'\'})">'+s+'</button>').join('');
+    } else oc.style.display='none';
+  };
+}
+connect();
 </script>
 </body>
 </html>
